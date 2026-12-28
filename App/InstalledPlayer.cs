@@ -55,7 +55,9 @@ sealed class InstalledPlayer : Player
     readonly Dictionary<string, dynamic> clips = [];
     readonly Dictionary<string, Texture> pages = new(StringComparer.OrdinalIgnoreCase);
     readonly TextureMesh buffer;
-    readonly double scale, x, y;
+    double scale, x, y;
+    string framedClip = "";
+    readonly Dictionary<string, Rect> frames = [];
     public override int W { get; }
     public override int H { get; }
     public override byte[] Frame => buffer.Pixels;
@@ -84,31 +86,52 @@ sealed class InstalledPlayer : Player
         skeleton.SetToSetupPose();
         blend = Enum.Parse(T("MixBlend"), "Setup");
         direction = Enum.Parse(T("MixDirection"), "In");
-        double w = data.Width, h = data.Height, left = data.X, bottom = data.Y;
-        if (w <= 0 || h <= 0)
-        {
-            skeleton.UpdateWorldTransform();
-            float[] scratch = Array.Empty<float>(); float l, b, width, height;
-            skeleton.GetBounds(out l, out b, out width, out height, ref scratch);
-            w = width; h = height; left = l; bottom = b;
-        }
-        if (!(w > 0 && h > 0 && double.IsFinite(w + h))) throw new InvalidDataException("Missing setup dimensions.");
-        scale = 480 / Math.Max(w, h);
-        W = 24 + (int)Math.Ceiling(w * scale); H = 24 + (int)Math.Ceiling(h * scale);
-        x = 12 - left * scale; y = 12 + (bottom + h) * scale;
-        buffer = new(W, H);
         foreach (dynamic clip in data.Animations)
         {
             string name = clip.Name; clips[name] = clip; Animations[name] = Math.Max(.01, (double)clip.Duration);
         }
         if (clips.Count == 0) throw new InvalidDataException("No clips");
+        var initial = Measure(DefaultClip);
+        double ratio = 480 / Math.Max(initial.Width, initial.Height);
+        W = 24 + (int)Math.Ceiling(initial.Width * ratio);
+        H = 24 + (int)Math.Ceiling(initial.Height * ratio);
+        buffer = new(W, H);
         Details = "Local Spine " + data.Version;
+    }
+
+    // Exported setup bounds can be in a different coordinate space than the
+    // actual animation. Fit a fixed viewport to the poses, never to each frame.
+    Rect Measure(string name)
+    {
+        if (frames.TryGetValue(name, out var cached)) return cached;
+        var bounds = Rect.Empty;
+        float[] scratch = [];
+        skeleton.SetToSetupPose();
+        for (int i = 0; i < 16; i++)
+        {
+            clips[name].Apply(skeleton, -1f, (float)(Animations[name] * i / 16), true, null, 1f, blend, direction);
+            skeleton.UpdateWorldTransform();
+            float l, b, w, h;
+            skeleton.GetBounds(out l, out b, out w, out h, ref scratch);
+            if (w > 0 && h > 0 && float.IsFinite(l + b + w + h)) bounds.Union(new Rect(l, b, w, h));
+        }
+        if (bounds.IsEmpty) throw new InvalidDataException("No visible animation bounds.");
+        return frames[name] = bounds;
     }
     static byte Shade(float n) => (byte)Math.Clamp((int)(n * 255), 0, 255);
     static readonly int[] Quad = { 0, 1, 2, 2, 3, 0 };
     float[] vertices = new float[8];
     public override void Paint(string clip, double time)
     {
+        if (framedClip != clip)
+        {
+            var bounds = Measure(clip);
+            scale = Math.Min((W - 24) / bounds.Width, (H - 24) / bounds.Height);
+            x = W * .5 - (bounds.X + bounds.Width * .5) * scale;
+            y = H * .5 + (bounds.Y + bounds.Height * .5) * scale;
+            skeleton.SetToSetupPose();
+            framedClip = clip;
+        }
         clips[clip].Apply(skeleton, -1f, (float)time, true, null, 1f, blend, direction);
         skeleton.UpdateWorldTransform(); buffer.Begin();
         foreach (dynamic slot in skeleton.DrawOrder)

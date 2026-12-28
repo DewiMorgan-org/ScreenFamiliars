@@ -16,8 +16,27 @@ sealed class Library
 {
     public readonly List<Entry> Items = [];
     public readonly List<string> Notices = [];
+    // Labels are display hints only. They never add models or confer ownership.
+    internal static Dictionary<int, string> ReadLabels(string file)
+    {
+        var labels = new Dictionary<int, string>();
+        try
+        {
+            if (!File.Exists(file) || new FileInfo(file).Length > 1024 * 1024) return labels;
+            foreach (string line in File.ReadLines(file))
+            {
+                int split = line.IndexOf('\t');
+                if (split < 1 || !int.TryParse(line.AsSpan(0, split), out int id) || id <= 0) continue;
+                string title = line[(split + 1)..].Trim();
+                if (title.Length is > 0 and <= 200 && !title.Any(char.IsControl)) labels[id] = title;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { labels.Clear(); }
+        return labels;
+    }
     public Library(Settings options, bool unrestricted)
     {
+        var villaLabels = ReadLabels(Path.Combine(Settings.Home, "villa-names.tsv"));
         foreach (var g in Game.All)
         {
             try
@@ -52,6 +71,7 @@ sealed class Library
                         var asset = lines.FirstOrDefault(l => l.StartsWith("- Assets/"));
                         string name = Path.GetFileNameWithoutExtension(asset ?? "").Replace('_', ' ').Trim();
                         if (name.Length == 0 || int.TryParse(name, out _)) name = category + " " + id;
+                        if (g.Id == "HornyVilla" && villaLabels.TryGetValue(id, out var localized)) name = localized;
                         Items.Add(new(g, id, category, file, name));
                     }
                 }

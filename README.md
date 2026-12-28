@@ -15,6 +15,8 @@ Use the tray icon to reopen the library, recover click-through or lost pets, or 
 
 ## Local data and integration
 
+When using Villa Tools, open a Villa animation in its Gallery, then refresh the viewer to use the localized Gallery names. The mod stores visible model IDs and labels in the viewer's local `villa-names.tsv` cache. This file supplies titles only. Without it, names come from the asset manifest and can differ from the game.
+
 The viewer reads installed bundles and local save metadata. It writes preferences and layout identifiers under %LOCALAPPDATA%\ScreenFamiliars. It does not write to the games, export artwork or connect to a server. Binary models depend on an exact recognized local Spine runtime. A game update may require a viewer update. Use only your own trusted installations. Some texture formats, effects and multi-character portraits are unsupported. This is a separate renderer and does not reproduce every in-game effect.
 
 - `--villa 1234` requests one Villa model by numeric ID. A running instance in the same mode receives the request.

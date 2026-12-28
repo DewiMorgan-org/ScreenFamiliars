@@ -55,7 +55,7 @@ static class Program
                 byte[] request = new byte[4]; using var deadline = new CancellationTokenSource(3000);
                 await pipe.ReadExactlyAsync(request, deadline.Token);
                 int id = BitConverter.ToInt32(request);
-                if (id > 0) await host.FloatVilla(id); else host.Browse();
+                if (id > 0) { host.Refresh(); await host.FloatVilla(id); } else host.Browse();
             }
             catch (OperationCanceledException) { }
             catch (IOException) { await Task.Delay(250); }
@@ -134,7 +134,6 @@ sealed class Desktop
     public async Task FloatVilla(int id)
     {
         var entry = Catalog.Items.FirstOrDefault(x => x.Game.Id == "HornyVilla" && x.Category == "Villa" && x.Id == id);
-        if (entry == null && !All) { Refresh(); entry = Catalog.Items.FirstOrDefault(x => x.Game.Id == "HornyVilla" && x.Category == "Villa" && x.Id == id); }
         if (entry == null) { Browse(); browser.Message("This animation is unavailable in the local save. Save the game and refresh."); return; }
         if (!await Add(entry)) Browse();
     }

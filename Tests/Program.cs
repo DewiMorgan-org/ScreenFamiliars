@@ -10,6 +10,14 @@ if (!args.Contains("--local"))
     if (dxt.Data[2] != 255 || dxt.Data[3] != 255) throw new Exception("DXT1");
     var missing = new Settings(); foreach (var game in Game.All) missing.Folders[game.Id] = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
     if (new Library(missing, false).Items.Count != 0) throw new Exception("Missing game");
+    string labels = Path.GetTempFileName();
+    try
+    {
+        File.WriteAllText(labels, "42\tDisplay name\n0\tbad\ninvalid\n23\tbad\tfield");
+        var names = Library.ReadLabels(labels);
+        if (names.Count != 1 || names[42] != "Display name") throw new Exception("Local labels");
+    }
+    finally { File.Delete(labels); }
     Console.WriteLine("Passed texture and missing-game checks."); return;
 }
 foreach (var d in Steam.Libraries()) Console.WriteLine("Detected Steam library.");
@@ -42,6 +50,18 @@ foreach (var game in Game.All)
                     if (scene.HasInk()) hashes.Add(BitConverter.ToInt32(System.Security.Cryptography.SHA256.HashData(scene.Frame)));
                 }
                 status = hashes.Count > 1 ? "moving" : hashes.Count == 1 ? "still" : "empty";
+                if (entry.Key == "HornyVilla/Villa/12303")
+                {
+                    // This asset's exported origin is far outside its animated pose.
+                    int visible = 0;
+                    for (int i = 3; i < scene.Frame.Length; i += 4)
+                        if (scene.Frame[i] > 10) visible++;
+                    if (status != "moving" || visible < scene.Frame.Length / 40)
+                    {
+                        Environment.ExitCode = 1;
+                        Console.Error.WriteLine("Animated bounds regression");
+                    }
+                }
                 if (status == "still")
                 {
                     Console.WriteLine($"{entry.Key} {entry.Name} · {model} · eligible {keys.Contains(entry.Key)}");

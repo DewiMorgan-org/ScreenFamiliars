@@ -1,0 +1,69 @@
+namespace ScreenFamiliars;
+
+record Game(string Id, string Title, string AppId)
+{
+    public static readonly Game[] All = [new("HornyVilla", "Horny Villa", "2903690"), new("SlutSquad", "Slut Squad", "3554940"), new("IsekaiWaifuOverlord", "Isekai Waifu Overlord", "3850550")];
+    public string SaveDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "AppData", "LocalLow", "GreenT", Id);
+    public IEnumerable<string> SaveFiles() => !Directory.Exists(SaveDir) ? [] :
+        Directory.EnumerateFiles(SaveDir).Where(p => Id == "SlutSquad" ? p.EndsWith(".scc", StringComparison.OrdinalIgnoreCase) : Path.GetExtension(p) == "" && Path.GetFileName(p).Length >= 8).OrderByDescending(File.GetLastWriteTimeUtc);
+}
+record Entry(Game Game, int Id, string Category, string FileName, string Name)
+{
+    public string Key => $"{Game.Id}/{Category}/{Id}";
+    public string Label => $"{Game.Title}  ·  {Category} {Id}";
+}
+sealed class Library
+{
+    public readonly List<Entry> Items = [];
+    public readonly List<string> Notices = [];
+    public Library(Settings options, bool unrestricted)
+    {
+        foreach (var g in Game.All)
+        {
+            try
+            {
+                var path = options.Folders.GetValueOrDefault(g.Id);
+                if (string.IsNullOrEmpty(path)) path = Steam.Find(g.AppId, g.Id);
+                if (!Steam.Valid(path, g.Id)) { Notices.Add(g.Title + " — not found. Choose the game folder in Settings."); continue; }
+                var root = Path.Combine(path, g.Id + "_Data", "StreamingAssets", "Standalone");
+                Ownership? owned = null;
+                if (!unrestricted)
+                {
+                    var saves = g.SaveFiles().ToArray();
+                    if (saves.Length == 0) { Notices.Add(g.Title + " — no save. Play for a bit, then refresh to load your unlocks."); continue; }
+                    var save = saves.Length == 1 ? saves[0] : saves.FirstOrDefault(f => Path.GetFileName(f) == options.Profiles.GetValueOrDefault(g.Id));
+                    if (save == null) { Notices.Add(g.Title + " — choose a save in Settings."); continue; }
+                    owned = Ownership.Read(g.Id, save);
+                }
+                int before = Items.Count;
+                void Scan(string sub, string category, string? child = null)
+                {
+                    string dir = Path.Combine(root, sub);
+                    if (!Directory.Exists(dir)) return;
+                    foreach (string item in Directory.EnumerateFileSystemEntries(dir))
+                    {
+                        if (!int.TryParse(Path.GetFileName(item), out int id) || id < 0) continue;
+                        if (owned != null && !owned.Characters.Contains(id) && !(child != null && owned.Skins.Contains(id))) continue;
+                        string file = child == null ? item : Path.Combine(item, child);
+                        if (!File.Exists(file)) continue;
+                        string manifest = file + ".manifest";
+                        var lines = File.Exists(manifest) ? File.ReadAllLines(manifest) : [];
+                        if (lines.Length > 0 && !lines.Any(line => line.Trim() == "- Class: 49")) continue;
+                        var asset = lines.FirstOrDefault(l => l.StartsWith("- Assets/"));
+                        string name = Path.GetFileNameWithoutExtension(asset ?? "").Replace('_', ' ').Trim();
+                        if (name.Length == 0 || int.TryParse(name, out _)) name = category + " " + id;
+                        Items.Add(new(g, id, category, file, name));
+                    }
+                }
+                if (g.Id != "IsekaiWaifuOverlord") Scan("employee/skins", "Villa", "animation");
+                if (g.Id == "SlutSquad") Scan("employee", "Card");
+                if (g.Id == "IsekaiWaifuOverlord") Scan("battler/hero", "Hero");
+                Scan("employee/stories", "Portrait");
+                if (before == Items.Count) Notices.Add(g.Title + " — no matching animations yet. Unlock a character and refresh.");
+            }
+            catch (Exception) { Notices.Add(g.Title + " — unable to read the library or save. Check Settings and refresh after saving."); }
+        }
+        Items.Sort((a, b) => a.Game == b.Game ? a.Id != b.Id ? a.Id.CompareTo(b.Id) : string.CompareOrdinal(a.Category, b.Category) :
+            Array.IndexOf(Game.All, a.Game).CompareTo(Array.IndexOf(Game.All, b.Game)));
+    }
+}

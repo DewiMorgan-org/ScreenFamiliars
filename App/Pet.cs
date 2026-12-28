@@ -1,0 +1,176 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+namespace ScreenFamiliars;
+
+static class Native
+{
+    [StructLayout(LayoutKind.Sequential)] struct RectI { public int L, T, R, B; }
+    [DllImport("user32")] internal static extern bool RegisterHotKey(IntPtr w, int id, uint mods, uint key);
+    [DllImport("user32")] internal static extern bool UnregisterHotKey(IntPtr w, int id);
+    [DllImport("user32")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr window, out int pid);
+    [DllImport("user32")] static extern bool GetWindowRect(IntPtr w, out RectI rect);
+    [DllImport("user32")] static extern int GetWindowLongW(IntPtr w, int index);
+    [DllImport("user32")] static extern int SetWindowLongW(IntPtr w, int index, int value);
+    [DllImport("user32")] static extern IntPtr GetShellWindow();
+    [DllImport("user32")] static extern IntPtr GetDesktopWindow();
+    internal static void Passive(IntPtr hwnd, bool through)
+    {
+        int style = GetWindowLongW(hwnd, -20) | 0x08000080; // NOACTIVATE | TOOLWINDOW
+        SetWindowLongW(hwnd, -20, through ? style | 32 : style & ~32);
+    }
+    public static bool Fullscreen()
+    {
+        var hwnd = GetForegroundWindow();
+        if (hwnd == IntPtr.Zero || hwnd == GetShellWindow() || hwnd == GetDesktopWindow() || !GetWindowRect(hwnd, out var r)) return false;
+        GetWindowThreadProcessId(hwnd, out var pid); if (pid == Environment.ProcessId) return false;
+        var screen = System.Windows.Forms.Screen.FromHandle(hwnd).Bounds;
+        return r.L <= screen.Left && r.T <= screen.Top && r.R >= screen.Right && r.B >= screen.Bottom;
+    }
+}
+
+sealed class Pet : Window
+{
+    readonly Desktop desk;
+    readonly Player player;
+    readonly string model;
+    readonly Image image = new() { Stretch = Stretch.Fill, RenderTransformOrigin = new Point(.5, .5) };
+    readonly WriteableBitmap bitmap;
+    readonly DispatcherTimer timer = new(DispatcherPriority.Background);
+    string clip;
+    double speed = 1, scale = .65, time;
+    bool paused, locked, through, flip, busy, closed;
+    long last;
+    IntPtr Handle => new WindowInteropHelper(this).Handle;
+    public Entry Entry { get; }
+    public Pet(Desktop owner, Entry entry, Player scene, string variant, Placement? saved)
+    {
+        desk = owner; player = scene; model = variant; Entry = entry;
+        Title = entry.Label; WindowStyle = WindowStyle.None; AllowsTransparency = true; ResizeMode = ResizeMode.NoResize;
+        ShowInTaskbar = false; ShowActivated = false; Background = Brushes.Transparent; Focusable = false;
+        Topmost = saved?.Top ?? true;
+        clip = saved != null && scene.Animations.ContainsKey(saved.Clip) ? saved.Clip : scene.DefaultClip;
+        if (saved != null)
+        {
+            scale = Math.Clamp(saved.Scale, .15, 3); speed = Math.Clamp(saved.Speed, .1, 4);
+            locked = saved.Locked; through = saved.Through; flip = saved.Flip; paused = saved.Paused;
+        }
+        Left = saved?.X ?? SystemParameters.WorkArea.Right - 360 - (desk.Pets.Count % 5) * 65;
+        Top = saved?.Y ?? SystemParameters.WorkArea.Bottom - 360;
+        bitmap = new(scene.W, scene.H, 96, 96, PixelFormats.Pbgra32, null);
+        image.Source = bitmap; Content = image; Display(); ResizePet(false);
+        SourceInitialized += (_, _) => Native.Passive(Handle, through);
+        MouseLeftButtonDown += (_, e) =>
+        {
+            if (!Over(e.GetPosition(image))) return;
+            e.Handled = true;
+            if (e.ClickCount == 2) { paused = !paused; return; }
+            if (!locked && e.LeftButton == MouseButtonState.Pressed) { DragMove(); Snap(true); }
+        };
+        MouseWheel += (_, e) =>
+        {
+            if (!Over(e.GetPosition(image))) return;
+            double factor = e.Delta > 0 ? 1.1 : 1 / 1.1;
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) speed = Math.Clamp(speed * factor, .1, 4);
+            else { scale = Math.Clamp(scale * factor, .15, 3); ResizePet(true); }
+            e.Handled = true;
+        };
+        MouseRightButtonUp += (_, e) => { if (Over(e.GetPosition(image))) { Menu(); e.Handled = true; } };
+        timer.Tick += (_, _) => Tick();
+        timer.Interval = TimeSpan.FromMilliseconds(33); timer.Start();
+        Closed += (_, _) => { closed = true; timer.Stop(); desk.Pets.Remove(this); };
+    }
+    bool Over(Point pos)
+    {
+        int x = (int)(pos.X * player.W / ActualWidth), y = (int)(pos.Y * player.H / ActualHeight);
+        if (through || x < 0 || y < 0 || x >= player.W || y >= player.H) return false;
+        // Read the displayed frame. The next one may already be rendering.
+        byte[] pixel = new byte[4];
+        bitmap.CopyPixels(new Int32Rect(x, y, 1, 1), pixel, 4, 0);
+        return pixel[3] > 8;
+    }
+    public Placement Position() => new(Entry.Key, model, clip, Left, Top, scale, speed, flip, locked, through, Topmost, paused);
+    public void Recover() { through = false; locked = false; Native.Passive(Handle, false); Left = 60 + desk.Pets.IndexOf(this) * 32; Top = 80; Snap(false); }
+    public void Snap(bool magnet)
+    {
+        var actual = PresentationSource.FromVisual(this); if (actual == null) return;
+        var matrix = actual.CompositionTarget.TransformFromDevice;
+        var monitor = System.Windows.Forms.Screen.FromHandle(Handle).WorkingArea;
+        var a = matrix.Transform(new Point(monitor.Left, monitor.Top));
+        var b = matrix.Transform(new Point(monitor.Right, monitor.Bottom));
+        double Edge(double pos, double min, double max)
+        {
+            if (pos < min - Width || pos > max + Width) return min;
+            if (magnet && desk.Options.Snap) { if (Math.Abs(pos - min) < 18) return min; if (Math.Abs(pos - max) < 18) return max; }
+            return Math.Clamp(pos, min, Math.Max(min, max));
+        }
+        Left = Edge(Left, a.X, b.X - Width); Top = Edge(Top, a.Y, b.Y - Height);
+    }
+    public void ResizePet(bool center = true)
+    {
+        double multiplier = Math.Clamp(scale * desk.Options.Scale, .12, 3.5);
+        if (center) { Left += (Width - player.W * multiplier) / 2; Top += Height - player.H * multiplier; }
+        Width = player.W * multiplier; Height = player.H * multiplier;
+        image.RenderTransform = new ScaleTransform(flip ? -1 : 1, 1);
+        if (center) Snap(false);
+    }
+    void Display() => bitmap.WritePixels(new(0, 0, player.W, player.H), player.Frame, player.W * 4, 0);
+    async void Tick()
+    {
+        long now = Stopwatch.GetTimestamp(); double dt = last == 0 ? 0 : Stopwatch.GetElapsedTime(last, now).TotalSeconds; last = now;
+        if (desk.Paused || paused || !IsVisible) return;
+        time = (time + dt * speed * desk.Options.Speed) % Math.Max(.01, player.Animations[clip]);
+        if (busy) return;
+        busy = true;
+        try
+        {
+            string next = clip; double frame = time;
+            timer.Interval = TimeSpan.FromMilliseconds(Math.Clamp(30 + desk.Pets.Count * 4, 34, 100));
+            await Task.Run(() => player.Paint(next, frame));
+            if (!closed) Display();
+        }
+        catch (Exception) { paused = true; }
+        finally { busy = false; }
+    }
+    void Menu()
+    {
+        var menu = new ContextMenu { PlacementTarget = this, Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint };
+        MenuItem Item(string name, Action click, bool check = false, ItemsControl? parent = null)
+        {
+            var item = new MenuItem { Header = new TextBlock { Text = name }, IsChecked = check };
+            item.Click += (_, _) => click(); (parent ?? menu).Items.Add(item); return item;
+        }
+        Item(model, () => { }).IsEnabled = false;
+        Item(paused ? "Play" : "Pause", () => paused = !paused);
+        var clips = new MenuItem { Header = "Animation" }; menu.Items.Add(clips);
+        foreach (var c in player.Animations.Keys) Item(c, () => { clip = c; time = 0; paused = false; }, clip == c, clips);
+        var sizes = new MenuItem { Header = "Size" }; var speeds = new MenuItem { Header = "Speed" }; menu.Items.Add(sizes); menu.Items.Add(speeds);
+        foreach (double value in new[] { .25, .5, .75, 1, 1.25, 1.5, 2, 3 })
+        {
+            Item($"{value:P0}", () => { scale = value; ResizePet(); }, Math.Abs(scale - value) < .01, sizes);
+            Item($"{value:0.##}×", () => speed = value, Math.Abs(speed - value) < .01, speeds);
+        }
+        Item("Mirror", () => { flip = !flip; ResizePet(); }, flip);
+        Item("Always on top", () => Topmost = !Topmost, Topmost);
+        Item("Lock position", () => locked = !locked, locked);
+        Item("Click through · recover from tray", () => { through = true; Native.Passive(Handle, true); });
+        menu.Items.Add(new Separator());
+        Item("Add another…", () => desk.Browse());
+        Item("Replace or change skin…", () => desk.Browse(this));
+        Item("Duplicate", () => _ = desk.Add(Entry, Position() with { X = Left + 36, Y = Top + 36, Through = false }));
+        Item("Random character", () => _ = desk.Shuffle(this));
+        Item("Control bar", desk.ToggleBar, desk.Options.ControlBar);
+        Item("Hide all", desk.ToggleHide);
+        menu.Items.Add(new Separator());
+        Item("Close this pet", Close); Item("Exit ScreenFamiliars", desk.Exit);
+        menu.IsOpen = true;
+    }
+}

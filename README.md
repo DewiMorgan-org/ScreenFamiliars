@@ -1,0 +1,38 @@
+# ScreenFamiliars
+
+A Windows desktop animation viewer for local Steam installations of Horny Villa, Slut Squad and Isekai Waifu Overlord. The game can be closed. This is a viewer for adults and can display explicit artwork. Open it somewhere private.
+
+## Start
+
+1. Install the [x64 .NET 10 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) if needed.
+2. Download ScreenFamiliars.exe and its checksum from [Releases](https://github.com/DewiMorgan-org/ScreenFamiliars/releases). The preview is unsigned. Check the file with Get-FileHash or build from source.
+3. Start the viewer. Steam discovery is automatic. Use **Settings** to override folders or choose a save. Play and save first if a game has no local save. Click **Refresh** after unlocking a new character.
+4. Filter by game, name or ID. Choose a model and clip, then **Float on desktop**. Asset names sometimes differ from in-game names. A star marks a favorite.
+
+Drag the visible art to move it. Scroll over it to resize, hold Shift while scrolling to change speed, or double-click to pause. Right-click to change the animation, replace, mirror, duplicate, lock or close a pet. **Control bar** adjusts all pets. **Layouts** saves groups. **Settings** controls fullscreen hiding, edge snapping, restoring the last layout and rotating favorites.
+
+Use the tray icon to reopen the library, recover click-through or lost pets, or exit. Closing the library leaves the tray running. Ctrl+Alt+H hides or restores the pets when that shortcut is available. A game launcher may track the viewer as a child process. Launch independently before opening the game if necessary.
+
+## Local data and integration
+
+The viewer reads installed bundles and local save metadata. It writes preferences and layout identifiers under %LOCALAPPDATA%\ScreenFamiliars. It does not write to the games, export artwork or connect to a server. Binary models depend on an exact recognized local Spine runtime. A game update may require a viewer update. Use only your own trusted installations. Some texture formats, effects and multi-character portraits are unsupported. This is a separate renderer and does not reproduce every in-game effect.
+
+- `--villa 1234` requests one Villa model by numeric ID. A running instance in the same mode receives the request.
+- `--startup` restores a saved layout without opening the browser when restoration succeeds.
+- `--unrestricted` is an explicit local testing mode that lists installed models without save filtering. It can reveal unreleased content. It has separate preferences and is not an access control boundary.
+
+## Build and check
+
+Use the x64 .NET 10 SDK on Windows. No game files are needed to build.
+
+```powershell
+dotnet run --project Tests -c Release
+dotnet run --project Smoke -c Release
+dotnet publish App -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o artifacts/preview
+```
+
+For a read-only numerical rendering check on a machine with the games installed, run `dotnet run --project Tests -c Release -- --local --all`. This examines installed bundles including locked models, reports counts and unsupported entries, and saves no frames. Omit --all for a sample.
+
+## License
+
+Original contributions are dedicated under [CC0 1.0 Universal](LICENSE) (SPDX CC0-1.0). The software renderer builds on the author's CC0 Persona Desktop work. Game content, trademarks, .NET and third-party runtimes remain the property of their respective owners and are outside this dedication. No game assets or game libraries are distributed here. Unofficial project.

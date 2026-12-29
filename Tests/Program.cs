@@ -11,6 +11,7 @@ if (args.Contains("--compare-villa"))
 
 if (!args.Contains("--local"))
 {
+    UpdateChecks.Run();
     if (Player.DetailFor(.65) != 1 || Player.DetailFor(1.26) != 1.5 || Player.DetailFor(3.5) != 3.5 ||
         Player.DetailFor(7) != 7 || Player.DetailFor(12) != 8) throw new Exception("Zoom resolution");
     byte[] ink = new byte[5 * 5 * 4];

@@ -155,6 +155,7 @@ static class Tools
             desk.Refresh(); desk.Save(); win.Close();
         });
         ActionButton(buttons, "Cancel", win.Close);
+        ActionButton(buttons, "Check for updates", desk.CheckUpdates);
         ActionButton(buttons, "Licenses", () =>
         {
             using var reader = new StreamReader(typeof(Tools).Assembly.GetManifestResourceStream("ThirdPartyNotices")!);

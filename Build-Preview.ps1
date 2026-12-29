@@ -17,7 +17,7 @@ try {
         }
     }
     $hostDir = Join-Path $PSScriptRoot 'artifacts\host'
-    $out = Join-Path $PSScriptRoot 'artifacts\preview5'
+    $out = Join-Path $PSScriptRoot 'artifacts\preview6'
     [void][IO.Directory]::CreateDirectory($hostDir)
     $sdk = (dotnet msbuild App/ScreenFamiliars.csproj -getProperty:BundledNETCoreAppPackageVersion,NetCoreRoot | ConvertFrom-Json).Properties
     $version = $sdk.BundledNETCoreAppPackageVersion

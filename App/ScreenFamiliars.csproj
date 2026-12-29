@@ -7,7 +7,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <Version>1.0.0</Version>
-    <InformationalVersion>1.0.0-preview.5</InformationalVersion>
+    <InformationalVersion>1.0.0-preview.6</InformationalVersion>
     <ApplicationIcon>obj/$(Configuration)/ScreenFamiliars.ico</ApplicationIcon>
     <Configurations>Debug;Release</Configurations>
     <DebugType>none</DebugType>

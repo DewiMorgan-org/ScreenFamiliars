@@ -46,7 +46,7 @@ dotnet run --project Smoke -c Release
 pwsh -File Build-Preview.ps1
 ```
 
-The packaging script checks startup with a working runtime and two incomplete installations without opening the browser. Find the finished executable under `artifacts/preview5`. The launcher adapts the author's CC0 PaperFox startup code.
+The packaging script checks startup with a working runtime and two incomplete installations without opening the browser. Find the finished executable under `artifacts/preview6`. The launcher adapts the author's CC0 PaperFox startup code.
 
 For a read-only numerical rendering check on a machine with the games installed, run `dotnet run --project Tests -c Release -- --local --all`. This examines installed bundles including locked models, reports counts and unsupported entries, and saves no frames. Omit --all for a sample.
 

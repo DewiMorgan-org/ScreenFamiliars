@@ -2,8 +2,27 @@ global using System.IO;
 using System.Collections.Concurrent;
 using ScreenFamiliars;
 
+if (args.Contains("--compare-villa"))
+{
+    if (!args.Contains("--local")) throw new ArgumentException("Use --local to opt into the installed game scan.");
+    Environment.ExitCode = VillaComparison.Run();
+    return;
+}
+
 if (!args.Contains("--local"))
 {
+    byte[] ink = new byte[5 * 5 * 4];
+    ink[3] = 15;
+    if (VillaComparison.Measure(ink, 5, 5) != default) throw new Exception("Empty frame");
+    ink[4 * 6 + 3] = 16;
+    ink[4 * 13 + 3] = 255;
+    if (VillaComparison.Measure(ink, 5, 5) != new VillaComparison.Ink(3, 2, 2, false)) throw new Exception("Visible bounds");
+    ink[3] = 255;
+    if (!VillaComparison.Measure(ink, 5, 5).Edge ||
+        !VillaComparison.Significant(new(10, 12, 100, false), new(12, 12, 100, false)) ||
+        !VillaComparison.Significant(new(12, 12, 135, false), new(12, 12, 100, false)) ||
+        VillaComparison.Significant(new(11, 12, 100, false), new(12, 12, 105, false)))
+        throw new Exception("Frame comparison");
     using var notices = new StreamReader(typeof(Pixels).Assembly.GetManifestResourceStream("ThirdPartyNotices")!);
     if (!notices.ReadToEnd().Contains("UnityCrunch")) throw new Exception("Missing decoder notices");
     if (Entry.DisplayName("MrsLaviniaStories", "Portrait", 42) != "Mrs Lavinia" ||

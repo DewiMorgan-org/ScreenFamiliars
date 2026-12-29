@@ -47,6 +47,19 @@ dotnet publish App -c Release -r win-x64 --self-contained false -p:PublishSingle
 
 For a read-only numerical rendering check on a machine with the games installed, run `dotnet run --project Tests -c Release -- --local --all`. This examines installed bundles including locked models, reports counts and unsupported entries, and saves no frames. Omit --all for a sample.
 
+### Comparing Horny Villa renderer sizes
+
+Run these PowerShell commands from the repository on a machine with a Steam installation. The scan includes locked models. It outputs numbers and category labels only, without saving artwork. The CSV goes under the ignored test output directory.
+
+```powershell
+dotnet build Tests -c Release
+dotnet Tests/bin/Release/net10.0-windows/Tests.dll --local --compare-villa > Tests/bin/villa-sizes.csv
+```
+
+Each row identifies a category, ID, model and clip. Model and clip numbers start at one, with clips sorted by name. The test forces each renderer separately at 100% desktop scale. It samples the same 16 timestamps across the native clip duration. Width and height measure the bounding box of pixels with alpha at least 16 out of 255. Pixels counts the area actually painted. These three columns report medians. Edges and Blank count frames touching a border or showing no visible pixels.
+
+The test flags a frame when either width or height differs by a factor of at least 1.20, or painted area by at least 1.35. A `size` difference lasts for at least eight samples. A `transient` difference lasts for fewer. An `edge` result warrants checking for cropping. Binary models have only native readings. A `local-error` means a JSON model failed to load locally. Check the console for details. The diagnostic exits with code 1 for findings and 0 when every row is `ok` or `native-only`. A similar size alone cannot confirm matching poses.
+
 ## Windows publisher verification
 
 You can compare `Get-FileHash .\ScreenFamiliars.exe` with the SHA-256 in the release. This checks that the file matches the published build. It does not establish publisher identity. A self-signed certificate is only trusted where its issuer is already trusted. Keep Windows security checks enabled.

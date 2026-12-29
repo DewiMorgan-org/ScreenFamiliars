@@ -11,6 +11,8 @@ if (args.Contains("--compare-villa"))
 
 if (!args.Contains("--local"))
 {
+    if (Player.DetailFor(.65) != 1 || Player.DetailFor(1.26) != 1.5 || Player.DetailFor(3.5) != 3.5 ||
+        Player.DetailFor(7) != 7 || Player.DetailFor(12) != 8) throw new Exception("Zoom resolution");
     byte[] ink = new byte[5 * 5 * 4];
     ink[3] = 15;
     if (VillaComparison.Measure(ink, 5, 5) != default) throw new Exception("Empty frame");
@@ -116,11 +118,21 @@ foreach (var game in Game.All)
                     var alternate = reader.Load(model, false);
                     alternate.Paint(alternate.DefaultClip, 0);
                     if (alternate is not JsonPlayer || !alternate.HasInk()) throw new Exception("Alternate renderer regression");
-                    scene.SetDetail(2);
-                    scene.Paint(clip.Key, 0);
-                    if (scene.PixelWidth != 2 * scene.W || scene.Frame.Length != 16 * scene.W * scene.H || !scene.HasInk())
-                        throw new Exception("Enlarged frame regression");
-                    scene.SetDetail(1);
+                    if (entry.Id == 1021 && alternate.Details.Contains("complex path"))
+                        throw new Exception("Skipped body path");
+                    foreach (var player in new[] { scene, alternate })
+                    {
+                        int w = player.W, h = player.H;
+                        player.SetDetail(3.5);
+                        player.Paint(clip.Key, 0);
+                        if (player.PixelWidth != Math.Ceiling(w * 3.5) || player.PixelHeight != Math.Ceiling(h * 3.5) ||
+                            player.Frame.Length != 4 * player.PixelWidth * player.PixelHeight || !player.HasInk())
+                            throw new Exception("Enlarged frame regression");
+                        player.SetDetail(1);
+                        player.Paint(clip.Key, 0);
+                        if (player.PixelWidth != w || player.PixelHeight != h || !player.HasInk())
+                            throw new Exception("Zoom reset regression");
+                    }
                 }
                 var hashes = new HashSet<int>();
                 for (int k = 0; k < (args.Contains("--all") ? 2 : 6); k++)

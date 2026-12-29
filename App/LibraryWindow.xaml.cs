@@ -31,6 +31,7 @@ partial class LibraryWindow : Window
     bool updating;
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(60) };
     DateTime begin;
+    double previewTime, previewRatio;
     Pet? replace;
     internal Pet? Replace { get => replace; set { replace = value; Float.Content = value == null ? "Float on desktop" : "Replace character"; } }
     public void NoShortcut() => Mode.ToolTip = "Ctrl+Alt+H is in use. Use Hide in the tray.";
@@ -51,7 +52,7 @@ partial class LibraryWindow : Window
         Rows.SelectionChanged += (_, _) => Select();
         Rows.MouseDoubleClick += (_, _) => Launch();
         Variants.SelectionChanged += (_, _) => { if (!updating) Select(Variants.SelectedItem as string); };
-        Clips.SelectionChanged += (_, _) => begin = DateTime.UtcNow;
+        Clips.SelectionChanged += (_, _) => { begin = DateTime.UtcNow; previewTime = previewRatio = 0; };
         NativeRender.Click += async (_, _) => await ChangeRenderer();
         Float.Click += (_, _) => Launch();
         Favorite.Click += (_, _) =>
@@ -65,12 +66,17 @@ partial class LibraryWindow : Window
         IsVisibleChanged += (_, _) => { if (!IsVisible) { timer.Stop(); pending.Cancel(); preview = null; Preview.Source = null; } else { Select(); timer.Start(); } };
         timer.Tick += (_, _) =>
         {
-            if (preview == null || Clips.SelectedItem is not string clip || desk.Paused || WindowState == WindowState.Minimized) return;
+            if (preview == null || Clips.SelectedItem is not string clip || WindowState == WindowState.Minimized) return;
             try
             {
                 var dpi = VisualTreeHelper.GetDpi(Preview);
-                preview.SetDetail(Math.Min(Preview.ActualWidth / preview.W, Preview.ActualHeight / preview.H) * dpi.DpiScaleX);
-                preview.Paint(clip, ((DateTime.UtcNow - begin).TotalSeconds * desk.Options.Speed) % Math.Max(.01, preview.Animations[clip]));
+                double ratio = Player.DetailFor(Math.Min(Preview.ActualWidth / preview.W, Preview.ActualHeight / preview.H) * dpi.DpiScaleX);
+                if (desk.Paused && ratio == previewRatio) return;
+                previewRatio = ratio;
+                preview.SetDetail(ratio);
+                if (!desk.Paused)
+                    previewTime = ((DateTime.UtcNow - begin).TotalSeconds * desk.Options.Speed) % Math.Max(.01, preview.Animations[clip]);
+                preview.Paint(clip, previewTime);
                 Preview.Source = preview.Snapshot();
             }
             catch (Exception e) { Unavailable(e); }
@@ -145,6 +151,7 @@ partial class LibraryWindow : Window
     internal void ShowPlayer(Player scene, string model, string? clip)
     {
         preview = scene;
+        previewTime = previewRatio = 0;
         Clips.ItemsSource = scene.Animations.Keys;
         Clips.Visibility = scene.Animations.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         Clips.SelectedItem = clip != null && scene.Animations.ContainsKey(clip) ? clip : scene.DefaultClip;

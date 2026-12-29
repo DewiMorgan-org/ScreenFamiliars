@@ -24,4 +24,4 @@ jobs:
       - name: Test Windows controls with a synthetic pet
         run: dotnet run --project Smoke -c Release
       - name: Verify single-file packaging
-        run: dotnet publish App -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o artifacts/preview
+        run: ./Build-Preview.ps1

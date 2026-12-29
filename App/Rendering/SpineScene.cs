@@ -61,7 +61,7 @@ sealed class SpinePart
         }
         points = new Point[uv.Length];
     }
-    internal void Draw(TextureMesh buffer, Matrix[] world, Matrix camera, Color slot, SpanKeys deform)
+    internal void Pose(Matrix[] world, Matrix camera, SpanKeys deform)
     {
         var shifts = deform.Deform(components);
         int index = 0;
@@ -77,6 +77,15 @@ sealed class SpinePart
             }
             points[i] = camera.Transform(new Point(x, y));
         }
+    }
+
+    internal void Include(ref Rect bounds)
+    {
+        foreach (var point in points) bounds.Union(point);
+    }
+
+    internal void Draw(TextureMesh buffer, Color slot)
+    {
         var color = Color.FromArgb((byte)(slot.A * tint.A / 255), (byte)(slot.R * tint.R / 255), (byte)(slot.G * tint.G / 255), (byte)(slot.B * tint.B / 255));
         for (int i = 0; i < triangles.Length; i += 3)
         {
@@ -91,8 +100,17 @@ sealed partial class SpineScene
     readonly SpineBones bones;
     readonly J[] slots;
     readonly Dictionary<(string Slot, string Name), SpinePart> parts = new();
-    readonly TextureMesh buffer;
-    readonly Matrix camera;
+    TextureMesh buffer;
+    readonly Dictionary<string, Rect> frames = new();
+    double detail = 1;
+    internal int PixelWidth => (int)Ceiling(Width * detail);
+    internal int PixelHeight => (int)Ceiling(Height * detail);
+    internal void SetDetail(double next)
+    {
+        if (next == detail) return;
+        detail = next;
+        buffer = new(PixelWidth, PixelHeight);
+    }
     internal readonly Dictionary<string, (J Keys, double Duration)> Clips = new();
     internal readonly string Info;
     internal readonly int Width, Height;
@@ -103,13 +121,7 @@ sealed partial class SpineScene
         using var document = JsonDocument.Parse(json);
         J root = document.RootElement.Clone(), header = root.Field("skeleton");
         string version = header.Str("spine");
-        if (!version.StartsWith("4.")) throw new InvalidDataException("Choose a Spine 4 JSON export with setup bounds.");
-        double w = header.Num("width"), h = header.Num("height");
-        if (w <= 0 || h <= 0) throw new InvalidDataException("Missing skeleton width or height.");
-        double scale = 480 / Max(w, h);
-        Width = 24 + (int)Ceiling(w * scale); Height = 24 + (int)Ceiling(h * scale);
-        buffer = new(Width, Height);
-        camera = new(scale, 0, 0, -scale, 12 - header.Num("x") * scale, 12 + (header.Num("y") + h) * scale);
+        if (!version.StartsWith("4.")) throw new InvalidDataException("Choose a Spine 4 JSON export.");
         bones = new(root);
         slots = root.Field("slots").Items().ToArray();
         if (slots.Length > 1024) throw new InvalidDataException("Too many slots.");
@@ -136,6 +148,11 @@ sealed partial class SpineScene
             foreach (var clip in root.Field("animations").EnumerateObject())
                 Clips.Add(clip.Name, (clip.Value, Max(.01, SpineFields.Duration(clip.Value))));
         if (Clips.Count == 0) Clips.Add("Setup", (default, 1));
+        var initial = Measure(Clips.Keys.FirstOrDefault(k => k.Contains("idle", StringComparison.OrdinalIgnoreCase)) ?? Clips.Keys.First());
+        double ratio = 480 / Max(initial.Width, initial.Height);
+        Width = 24 + (int)Ceiling(initial.Width * ratio);
+        Height = 24 + (int)Ceiling(initial.Height * ratio);
+        buffer = new(Width, Height);
         var warnings = bones.Warnings;
         foreach (string field in new[] { "physics" })
             if (root.Field(field).Items().Any()) warnings.Add(field);
@@ -152,11 +169,36 @@ sealed partial class SpineScene
         return buffer.Finish();
     }
 
+    // Match the native player's fixed per-clip framing. Exported setup
+    // dimensions can be empty or include large amounts of unused space.
+    Rect Measure(string clip)
+    {
+        if (frames.TryGetValue(clip, out var cached)) return cached;
+        var bounds = Rect.Empty;
+        for (int i = 0; i < 16; i++)
+            Pose(clip, Clips[clip].Duration * i / 16, Matrix.Identity, true, ref bounds);
+        if (bounds.Width <= 0 || bounds.Height <= 0 ||
+            !double.IsFinite(bounds.X + bounds.Y + bounds.Width + bounds.Height))
+            throw new InvalidDataException("No visible animation bounds.");
+        return frames[clip] = bounds;
+    }
+
     internal void Draw(string clip, double seconds)
+    {
+        var box = Measure(clip);
+        double scale = Min((Width - 24) / box.Width, (Height - 24) / box.Height);
+        double x = Width * .5 - (box.X + box.Width * .5) * scale;
+        double y = Height * .5 + (box.Y + box.Height * .5) * scale;
+        var camera = new Matrix(scale * detail, 0, 0, -scale * detail, x * detail, y * detail);
+        buffer.Begin();
+        Pose(clip, seconds, camera, false, ref box);
+    }
+
+    void Pose(string clip, double seconds, Matrix camera, bool measuring, ref Rect bounds)
     {
         var keys = Clips[clip].Keys;
         bones.Pose(keys, seconds);
-        buffer.Begin(); Visible = 0;
+        Visible = 0;
         var deform = keys.Field("attachments").Field("default");
         foreach (J slot in slots)
         {
@@ -166,8 +208,10 @@ sealed partial class SpineScene
             string id = swap.Active ? swap.From.Str("name") : slot.Str("attachment");
             if (!parts.TryGetValue((name, id), out var part)) continue;
             var tint = SpanKeys.At(track.Field("rgba"), seconds).Rgba(slot.Tint());
-            if (tint.A == 0) continue;
-            part.Draw(buffer, bones.World, camera, tint, SpanKeys.At(deform.Field(name).Field(id).Field("deform"), seconds));
+            if (!measuring && tint.A == 0) continue;
+            part.Pose(bones.World, camera, SpanKeys.At(deform.Field(name).Field(id).Field("deform"), seconds));
+            if (measuring) part.Include(ref bounds);
+            else part.Draw(buffer, tint);
             Visible++;
         }
     }

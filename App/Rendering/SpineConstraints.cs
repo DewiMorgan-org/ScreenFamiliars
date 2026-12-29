@@ -25,37 +25,107 @@ sealed partial class SpineBones
         }
         foreach (var rule in root.Field("path").Items())
         {
-            // Single point on a closed, unweighted Bezier loop.
+            // Unweighted cubic paths. Open paths have an extra pair of end handles.
             var slot = root.Field("slots").Items().FirstOrDefault(s => s.Str("name") == rule.Str("target"));
             var skin = root.Field("skins").Items().FirstOrDefault(s => s.Str("name") == "default");
             var shape = skin.Field("attachments").Field(rule.Str("target")).Field(slot.Str("attachment"));
             var vertices = shape.Field("vertices").Items().Select(SpineFields.Number).ToArray();
             var ends = shape.Field("lengths").Items().Select(SpineFields.Number).ToArray();
-            if (shape.Field("closed").ValueKind != Kind.True || vertices.Length != shape.Num("vertexCount") * 2 ||
-                ends.Length == 0 || vertices.Length != ends.Length * 6 || rule.Num("mixRotate", 1) != 0 ||
-                rule.Field("bones").Items().Count() != 1 || rule.Str("positionMode", "percent") != "percent")
+            bool closed = shape.Field("closed").ValueKind == Kind.True;
+            int segments = ends.Length - (closed ? 0 : 1);
+            var chain = rule.Field("bones").Items().Select(j => Id(j.GetString()!)).ToArray();
+            var mode = rule.Str("rotateMode", "tangent");
+            if (vertices.Length != shape.Num("vertexCount") * 2 ||
+                segments < 1 || vertices.Length != ends.Length * 6 || ends.Length > 1024 ||
+                mode is not ("chain" or "tangent") || chain.Length is < 1 or > 128 ||
+                rule.Str("positionMode", "percent") != "percent" || rule.Str("spacingMode", "length") != "length")
             { Warnings.Add("complex path"); continue; }
+            int driver = Id(slot.Str("bone"));
+            bool constant = shape.Field("constantSpeed").ValueKind != Kind.False;
+            var distances = new double[segments * 16];
+            var spacing = new double[chain.Length];
             result.Add(new(rule.Num("order"), (animation, time) =>
             {
                 var keys = animation.Field("path").Field(rule.Str("name")).Field("position");
                 double t = rule.Num("position") + SpanKeys.At(keys, time).Value();
-                double distance = (t - Floor(t)) * ends[^1];
-                int segment = 0;
-                while (segment < ends.Length - 1 && distance > ends[segment]) segment++;
-                double start = segment == 0 ? 0 : ends[segment - 1];
-                double u = (distance - start) / Max(.00001, ends[segment] - start), v = 1 - u;
-                Point At(int k)
+
+                Point At(int segment, int k)
                 {
                     int p = (segment * 6 + 2 * k) % vertices.Length;
-                    return World[Id(slot.Str("bone"))].Transform(new Point(vertices[p], vertices[p + 1]));
+                    return World[driver].Transform(new Point(vertices[p], vertices[p + 1]));
                 }
-                Point a = At(1), b = At(2), c = At(3), d = At(4);
-                Point pos = a + 3 * v * v * u * (b - a) + 3 * v * u * u * (c - a) + u * u * u * (d - a);
-                int id = Id(rule.Field("bones")[0].GetString()!);
-                var w = World[id];
-                w.OffsetX += (pos.X - w.OffsetX) * rule.Num("mixX", 1);
-                w.OffsetY += (pos.Y - w.OffsetY) * rule.Num("mixY", rule.Num("mixX", 1));
-                SetWorld(id, w);
+                Point Position(int segment, double u, out Vector tangent)
+                {
+                    double v = 1 - u;
+                    Point a = At(segment, 1), b = At(segment, 2), c = At(segment, 3), d = At(segment, 4);
+                    tangent = v * v * (b - a) + 2 * v * u * (c - b) + u * u * (d - c);
+                    return a + 3 * v * v * u * (b - a) + 3 * v * u * u * (c - a) + u * u * u * (d - a);
+                }
+                // Constant-speed paths measure distance in world space. Invert
+                // that arc length before evaluating the exact cubic and tangent.
+                if (constant)
+                {
+                    Point previous = At(0, 1);
+                    double length = 0;
+                    for (int j = 0; j < distances.Length; j++)
+                    {
+                        var next = Position(j / 16, (j % 16 + 1) / 16d, out _);
+                        length += (next - previous).Length;
+                        distances[j] = length;
+                        previous = next;
+                    }
+                }
+                var lengths = constant ? distances : ends;
+                int steps = constant ? 16 : 1;
+                double total = lengths[segments * steps - 1];
+                if (total <= 1e-9) return;
+                Point Sample(double distance, out Vector tangent)
+                {
+                    if (closed) distance -= Floor(distance / total) * total;
+                    if (distance < 0 || distance > total)
+                    {
+                        // Open paths continue along the end tangent.
+                        bool after = distance > total;
+                        var edge = Position(after ? segments - 1 : 0, after ? 1 : 0, out tangent);
+                        if (tangent.LengthSquared < 1e-12) return edge;
+                        tangent.Normalize();
+                        return edge + tangent * (after ? distance - total : distance);
+                    }
+                    int index = 0;
+                    while (index < segments * steps - 1 && distance > lengths[index]) index++;
+                    double start = index == 0 ? 0 : lengths[index - 1];
+                    double f = (distance - start) / Max(1e-9, lengths[index] - start);
+                    return Position(index / steps, (index % steps + f) / steps, out tangent);
+                }
+                double space = rule.Num("spacing"), mix = rule.Num("mixRotate", 1);
+                double offset = rule.Num("rotation") * CopySign(PI / 180, World[driver].Determinant);
+                for (int i = 0; i < chain.Length; i++)
+                {
+                    var basis = World[chain[i]];
+                    spacing[i] = (setup[chain[i]].Num("length") + space) * new Vector(basis.M11, basis.M12).Length;
+                }
+                double distance = t * total;
+                var pos = Sample(distance, out var tangent);
+                for (int i = 0; i < chain.Length; i++)
+                {
+                    int id = chain[i];
+                    var w = World[id];
+                    w.OffsetX += (pos.X - w.OffsetX) * rule.Num("mixX", 1);
+                    w.OffsetY += (pos.Y - w.OffsetY) * rule.Num("mixY", rule.Num("mixX", 1));
+                    distance += spacing[i];
+                    var next = Sample(distance, out var nextTangent);
+                    Vector direction = mode == "chain" && spacing[i] > 0 ? next - pos : tangent;
+                    if (mix != 0 && direction.LengthSquared > 1e-12)
+                    {
+                        double delta = Atan2(direction.Y, direction.X) + offset - Atan2(w.M12, w.M11);
+                        w.RotateAt(IEEERemainder(delta, Tau) * mix * 180 / PI, w.OffsetX, w.OffsetY);
+                        if (mode == "chain" && offset == 0)
+                            next += (w.Transform(new Vector(setup[id].Num("length"), 0)) - direction) * mix;
+                    }
+                    SetWorld(id, w);
+                    pos = next;
+                    tangent = nextTangent;
+                }
             }));
         }
         return result.OrderBy(c => c.Order).ToArray();

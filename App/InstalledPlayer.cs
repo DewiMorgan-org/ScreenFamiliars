@@ -62,7 +62,7 @@ sealed class InstalledPlayer : Player
     {
         // Keep window size independent of raster size. A few resolution steps
         // avoid reallocating the mesh buffer at every notch of the wheel.
-        double next = ratio <= 1 ? 1 : ratio <= 1.5 ? 1.5 : 2;
+        double next = DetailFor(ratio);
         if (next == detail) return;
         detail = next;
         buffer = new(PixelWidth, PixelHeight);

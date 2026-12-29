@@ -101,8 +101,13 @@ static class Tools
             body.Children.Add(box); return box;
         }
         var fullscreen = Option("Hide pets and control bar over fullscreen apps", opt.HideFullscreen);
+        var limit = Option("Keep each pet on one monitor", opt.LimitToMonitor);
         var snap = Option("Snap to screen edges", opt.Snap);
         var overlap = Option("Allow pets to overlap the taskbar", opt.OverlapTaskbar);
+        snap.Margin = overlap.Margin = new Thickness(28, 3, 6, 3);
+        void UpdateBounds() => snap.IsEnabled = overlap.IsEnabled = limit.IsChecked == true;
+        limit.Click += (_, _) => UpdateBounds();
+        UpdateBounds();
         var remember = Option("Remember pets and their positions as I make changes", opt.SaveLayout);
         var restore = Option("Restore the previous layout on launch", opt.Restore);
         var row = Row(body);
@@ -143,11 +148,9 @@ static class Tools
             if (!int.TryParse(minutes.Text, out int time) || time is < 0 or > 10080) { MessageBox.Show(win, "Enter 0 to 10080 minutes."); return; }
             foreach (var change in changes) change();
             opt.RotateMinutes = time; opt.Snap = snap.IsChecked == true; opt.HideFullscreen = fullscreen.IsChecked == true;
-            if (opt.OverlapTaskbar != (overlap.IsChecked == true))
-            {
-                opt.OverlapTaskbar = overlap.IsChecked == true;
-                foreach (var pet in desk.Pets) pet.Snap(false);
-            }
+            opt.LimitToMonitor = limit.IsChecked == true;
+            opt.OverlapTaskbar = overlap.IsChecked == true;
+            foreach (var pet in desk.Pets) pet.Snap(false);
             opt.SaveLayout = remember.IsChecked == true; opt.Restore = restore.IsChecked == true;
             desk.Refresh(); desk.Save(); win.Close();
         });

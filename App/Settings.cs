@@ -18,6 +18,7 @@ sealed class Settings
     public List<Placement> Last { get; set; } = [];
     public bool Restore { get; set; } = true;
     public bool HideFullscreen { get; set; }
+    public bool LimitToMonitor { get; set; }
     public bool Snap { get; set; } = true;
     public bool OverlapTaskbar { get; set; } = true;
     public bool SaveLayout { get; set; } = true;

@@ -94,7 +94,13 @@ sealed class Desktop
         Add("Open library", () => Browse()); Add("Control bar", ToggleBar); Add("Pause / Play all", () => Paused = !Paused);
         Add("Hide / Show all", ToggleHide); Add("Recover all pets", Recover);
         Add("Settings", () => { if (Catalog != null) browser.Preferences(); }); Add("Exit", Exit);
-        tray = new Forms.NotifyIcon { Icon = System.Drawing.SystemIcons.Application, Visible = true, Text = Title, ContextMenuStrip = menu };
+        System.Drawing.Icon? trayIcon = null;
+        if (Environment.ProcessPath is string exe)
+        {
+            try { trayIcon = System.Drawing.Icon.ExtractIcon(exe, 0, Forms.SystemInformation.SmallIconSize.Width); }
+            catch (Exception ex) when (ex is IOException or ArgumentException or System.ComponentModel.Win32Exception) { }
+        }
+        tray = new Forms.NotifyIcon { Icon = trayIcon ?? System.Drawing.SystemIcons.Application, Visible = true, Text = Title, ContextMenuStrip = menu };
         tray.DoubleClick += (_, _) => Browse();
         hotkeys = new HwndSource(new HwndSourceParameters(Title) { ParentWindow = new IntPtr(-3) });
         hotkeys.AddHook((IntPtr hwnd, int message, IntPtr w, IntPtr l, ref bool handled) =>
@@ -119,7 +125,7 @@ sealed class Desktop
             }
         };
         watch.Start();
-        Application.Current.Exit += (_, _) => { Native.UnregisterHotKey(hotkeys.Handle, 1); hotkeys.Dispose(); tray.Dispose(); };
+        Application.Current.Exit += (_, _) => { Native.UnregisterHotKey(hotkeys.Handle, 1); hotkeys.Dispose(); tray.Dispose(); trayIcon?.Dispose(); };
         Application.Current.SessionEnding += (_, _) => Save();
     }
     public async Task Start(int id, bool startup)

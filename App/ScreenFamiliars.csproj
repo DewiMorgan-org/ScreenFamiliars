@@ -8,6 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Version>1.0.0</Version>
     <InformationalVersion>1.0.0-preview.4</InformationalVersion>
+    <ApplicationIcon>obj/$(Configuration)/ScreenFamiliars.ico</ApplicationIcon>
     <Configurations>Debug;Release</Configurations>
     <DebugType>none</DebugType>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
@@ -15,4 +16,9 @@
   </PropertyGroup>
 
   <ItemGroup><Using Remove="System.Drawing" /><Using Remove="System.Windows.Forms" /></ItemGroup>
+  <ItemGroup><IconSource Include="../Icons/*.cs;../Icons/Icons.csproj" /></ItemGroup>
+  <Target Name="GenerateAppIcon" BeforeTargets="CoreCompile" Inputs="@(IconSource)"
+          Outputs="$(ApplicationIcon)" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Exec Command="dotnet run --project ../Icons/Icons.csproj --configuration $(Configuration) --no-launch-profile -- &quot;$(MSBuildProjectDirectory)/$(ApplicationIcon)&quot;" />
+  </Target>
 </Project>

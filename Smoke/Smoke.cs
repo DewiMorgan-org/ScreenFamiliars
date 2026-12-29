@@ -104,6 +104,34 @@ static class Smoke
         var units = PresentationSource.FromVisual(pet)!.CompositionTarget.TransformFromDevice;
         var bottomRight = units.Transform(new Point(screen.Bounds.Right, screen.Bounds.Bottom));
         var topLeft = units.Transform(new Point(screen.Bounds.Left, screen.Bounds.Top));
+        desk.Options.LimitToMonitor = false;
+        desk.Options.Snap = true;
+        var size = PresentationSource.FromVisual(pet)!.CompositionTarget.TransformToDevice.Transform(new Vector(pet.Width, pet.Height));
+        foreach (var origin in new[] {
+            new Point(screen.Bounds.Left - size.X / 2, screen.Bounds.Top - size.Y / 2),
+            new Point(screen.Bounds.Right - size.X / 2, screen.Bounds.Bottom - size.Y / 2) })
+        {
+            Native.Move(handle, origin);
+            pet.Snap(true);
+            pet.ResizePet();
+            pet.Snap(false);
+            if (!GetWindowRect(handle, out var outside) ||
+                Math.Abs(outside.Left - origin.X) > 2 || Math.Abs(outside.Top - origin.Y) > 2)
+                throw new Exception("Pet was forced back inside the monitor");
+            var saved = pet.Position();
+            var copy = new Pet(desk, pet.Entry, new Sample(), saved.Model, saved) { Opacity = 0 };
+            desk.Pets.Add(copy); copy.Show(); copy.Snap(false);
+            var restored = copy.Position();
+            if (Math.Abs(restored.X - saved.X) > 2 || Math.Abs(restored.Y - saved.Y) > 2)
+                throw new Exception("Offscreen placement lost on restore");
+            copy.Close();
+        }
+        Native.Move(handle, new Point(-200, -200));
+        pet.Recover();
+        if (!SystemParameters.WorkArea.Contains(new Rect(pet.Left, pet.Top, pet.Width, pet.Height)))
+            throw new Exception("Recovery failed");
+        Console.WriteLine("Passed free movement across four edges, resize, restore and recovery.");
+        desk.Options.LimitToMonitor = true;
         foreach (bool overlap in new[] { true, false })
         {
             desk.Options.OverlapTaskbar = overlap;
@@ -122,5 +150,6 @@ static class Smoke
                 throw new Exception($"Native window did not reach the edge. Expected {area.Bottom}, actual {frame.Bottom}");
         }
         Console.WriteLine($"Taskbar checks passed. Monitor height {screen.Bounds.Height}, work area height {screen.WorkingArea.Height}.");
+        desk.Options.LimitToMonitor = false;
     }
 }

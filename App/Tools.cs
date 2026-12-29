@@ -50,7 +50,7 @@ static class Tools
             Label(row, title);
             var control = new Slider { Minimum = min, Maximum = max, Value = value, Width = 105, VerticalAlignment = VerticalAlignment.Center };
             var text = new TextBlock { Text = value.ToString("P0"), Width = 52, Margin = new Thickness(4), VerticalAlignment = VerticalAlignment.Center };
-            control.ValueChanged += (_, _) => { changed(control.Value); text.Text = control.Value.ToString("P0"); };
+            control.ValueChanged += (_, _) => { changed(control.Value); text.Text = control.Value.ToString("P0"); desk.Changed(); };
             row.Children.Add(control); row.Children.Add(text);
         }
         Range("Speed", .1, 4, desk.Options.Speed, v => desk.Options.Speed = v);
@@ -102,7 +102,7 @@ static class Tools
         }
         var fullscreen = Option("Hide pets and control bar over fullscreen apps", opt.HideFullscreen);
         var snap = Option("Snap to screen edges", opt.Snap);
-        var remember = Option("Remember the current layout on exit", opt.SaveLayout);
+        var remember = Option("Remember pets and their positions as I make changes", opt.SaveLayout);
         var restore = Option("Restore the previous layout on launch", opt.Restore);
         var row = Row(body);
         Label(row, "Rotate a pet among favorites (or all if none) every");

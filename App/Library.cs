@@ -16,6 +16,35 @@ sealed class Library
 {
     public readonly List<Entry> Items = [];
     public readonly List<string> Notices = [];
+    readonly Dictionary<string, Entry> aliases = [];
+    public Entry? SavedEntry(string key) => Items.FirstOrDefault(e => e.Key == key) ?? aliases.GetValueOrDefault(key);
+
+    // These shipped portrait bundles contain the same skeleton, atlas and
+    // animated texture. Only their separate static portraits differ. Restrict
+    // the correction to verified files so future replacements appear normally.
+    void ConsolidatePortraits(Game game)
+    {
+        Entry? Known(int id, string digest)
+        {
+            var row = Items.FirstOrDefault(e => e.Game == game && e.Category == "Portrait" && e.Id == id);
+            if (row == null) return null;
+            using var stream = File.OpenRead(row.FileName);
+            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream)) == digest ? row : null;
+        }
+        var original = Known(1104, "70335F19D355EDA4BCB7988E10614D6113CFEA531DED6E721C2164428D012EFE");
+        var eventCopy = Known(340002, "98F3D02DD0A351FE586E5059E493EA1BA372256EC64BCCB925851685AD64EF09");
+        var unrelated = Known(1105, "CB22EF59F2A43B241FD33F8A3FA737CD80D83FAC8725F8BD5E4988D477C8C055");
+        if (original != null && eventCopy != null)
+        {
+            aliases[eventCopy.Key] = original;
+            Items.Remove(eventCopy);
+        }
+        if (unrelated != null)
+        {
+            if ((original ?? eventCopy) is Entry correct) aliases[unrelated.Key] = correct;
+            Items.Remove(unrelated);
+        }
+    }
     // Labels are display hints only. They never add models or confer ownership.
     internal static Dictionary<int, string> ReadLabels(string file)
     {
@@ -79,6 +108,7 @@ sealed class Library
                 if (g.Id == "SlutSquad") Scan("employee", "Card");
                 if (g.Id == "IsekaiWaifuOverlord") Scan("battler/hero", "Hero");
                 Scan("employee/stories", "Portrait");
+                if (g.Id == "HornyVilla") ConsolidatePortraits(g);
                 if (before == Items.Count) Notices.Add(g.Title + " — no matching animations yet. Unlock a character and refresh.");
             }
             catch (Exception) { Notices.Add(g.Title + " — unable to read the library or save. Check Settings and refresh after saving."); }

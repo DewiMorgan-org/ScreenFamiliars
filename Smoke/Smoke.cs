@@ -1,4 +1,5 @@
 using ScreenFamiliars;
+using System.Runtime.InteropServices;
 using System.Windows;
 
 static class Smoke
@@ -47,7 +48,8 @@ static class Smoke
                 Console.WriteLine("Windows desktop ID available: " + (state.DesktopId != Guid.Empty));
                 if (VirtualDesktops.Read(new System.Windows.Interop.WindowInteropHelper(window).Handle) != Guid.Empty
                     && state.DesktopId == Guid.Empty) throw new Exception("Missing virtual desktop identity");
-                pet.ResizePet(); pet.Close();
+                CheckTaskbar(desk, pet);
+                pet.ResizePet(); pet.Owner.Close();
                 if (desk.Pets.Count != 0) throw new Exception("dispose");
                 if (args.Contains("--local"))
                 {
@@ -87,5 +89,38 @@ static class Smoke
             catch (Exception ex) { Console.Error.WriteLine(ex); app.Shutdown(1); }
         };
         return app.Run();
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct WindowRect { public int Left, Top, Right, Bottom; }
+
+    [DllImport("user32.dll")]
+    static extern bool GetWindowRect(IntPtr handle, out WindowRect rect);
+
+    static void CheckTaskbar(Desktop desk, Pet pet)
+    {
+        var handle = new System.Windows.Interop.WindowInteropHelper(pet).Handle;
+        var screen = System.Windows.Forms.Screen.FromHandle(handle);
+        var units = PresentationSource.FromVisual(pet)!.CompositionTarget.TransformFromDevice;
+        var bottomRight = units.Transform(new Point(screen.Bounds.Right, screen.Bounds.Bottom));
+        var topLeft = units.Transform(new Point(screen.Bounds.Left, screen.Bounds.Top));
+        foreach (bool overlap in new[] { true, false })
+        {
+            desk.Options.OverlapTaskbar = overlap;
+            var area = overlap ? screen.Bounds : screen.WorkingArea;
+            var min = units.Transform(new Point(area.Left, area.Top));
+            var max = units.Transform(new Point(area.Right, area.Bottom));
+            pet.Left = topLeft.X; pet.Top = topLeft.Y;
+            pet.Snap(true);
+            if (Math.Abs(pet.Left - min.X) > 1 || Math.Abs(pet.Top - min.Y) > 1)
+                throw new Exception("Incorrect left or top taskbar boundary");
+            pet.Left = bottomRight.X - pet.Width; pet.Top = bottomRight.Y - pet.Height;
+            pet.Snap(false);
+            if (Math.Abs(pet.Left + pet.Width - max.X) > 1 || Math.Abs(pet.Top + pet.Height - max.Y) > 1)
+                throw new Exception($"Incorrect right or bottom taskbar boundary. Overlap {overlap}, expected {max}, actual {pet.Left + pet.Width},{pet.Top + pet.Height}");
+            if (!GetWindowRect(handle, out var frame) || Math.Abs(frame.Right - area.Right) > 2 || Math.Abs(frame.Bottom - area.Bottom) > 2)
+                throw new Exception($"Native window did not reach the edge. Expected {area.Bottom}, actual {frame.Bottom}");
+        }
+        Console.WriteLine($"Taskbar checks passed. Monitor height {screen.Bounds.Height}, work area height {screen.WorkingArea.Height}.");
     }
 }

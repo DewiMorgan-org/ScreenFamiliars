@@ -100,7 +100,13 @@ sealed class Pet : Window
         timer.Tick += (_, _) => Tick();
         timer.Interval = TimeSpan.FromMilliseconds(33); timer.Start();
         Closing += (_, _) => { if (!desk.Closing) desk.Remember(Position()); };
-        Closed += (_, _) => { closed = true; timer.Stop(); desk.Pets.Remove(this); desk.Changed(); if (!desk.Closing) anchor.Close(); };
+        bool anchorClosing = false;
+        anchor.Closing += (_, _) => anchorClosing = true;
+        Closed += (_, _) =>
+        {
+            closed = true; timer.Stop(); desk.Pets.Remove(this); desk.Changed();
+            if (!desk.Closing && !anchorClosing) anchor.Close();
+        };
     }
     bool Over(Point pos)
     {
@@ -136,12 +142,14 @@ sealed class Pet : Window
     {
         var actual = PresentationSource.FromVisual(this); if (actual == null) return;
         var matrix = actual.CompositionTarget.TransformFromDevice;
-        var monitor = System.Windows.Forms.Screen.FromHandle(Handle).WorkingArea;
+        // WorkingArea reserves space for the taskbar, including side-docked bars.
+        // Use the same bounds for dragging, resizing and restoring a layout.
+        var screen = System.Windows.Forms.Screen.FromHandle(Handle);
+        var monitor = desk.Options.OverlapTaskbar ? screen.Bounds : screen.WorkingArea;
         var a = matrix.Transform(new Point(monitor.Left, monitor.Top));
         var b = matrix.Transform(new Point(monitor.Right, monitor.Bottom));
         double Edge(double pos, double min, double max)
         {
-            if (pos < min - Width || pos > max + Width) return min;
             if (magnet && desk.Options.Snap) { if (Math.Abs(pos - min) < 18) return min; if (Math.Abs(pos - max) < 18) return max; }
             return Math.Clamp(pos, min, Math.Max(min, max));
         }

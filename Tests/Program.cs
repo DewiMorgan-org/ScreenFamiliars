@@ -27,13 +27,17 @@ if (!args.Contains("--local"))
         File.WriteAllText(Path.Combine(settings, "testing.json"), System.Text.Json.JsonSerializer.Serialize(original));
         File.WriteAllText(Path.Combine(settings, "settings.json"), "{}");
         var migrated = Settings.Read(settings);
+        if (!migrated.OverlapTaskbar) throw new Exception("Taskbar overlap default");
+        if (migrated.LimitToMonitor) throw new Exception("Expected free placement by default");
+        migrated.LimitToMonitor = true;
+        migrated.OverlapTaskbar = false;
         if (migrated.Last.Single() != item) throw new Exception("Layout migration");
         migrated.Remembered[item.Key] = item;
         migrated.Groups["test"] = [item, item with { X = 12, NativeRender = false }];
         migrated.RenderChoices["test/model"] = false;
         migrated.Write(settings);
         var saved = Settings.Read(settings);
-        if (saved.Groups["test"][1].NativeRender != false || saved.RenderChoices["test/model"] ||
+        if (!saved.LimitToMonitor || saved.OverlapTaskbar || saved.Groups["test"][1].NativeRender != false || saved.RenderChoices["test/model"] ||
             saved.Last.Single() != item || saved.Remembered["test"] != item || saved.Speed != 1.3 ||
             saved.Groups["test"][1].X != 12 || saved.Scale != 1.1 || !saved.Paused) throw new Exception("Layout round trip");
     }

@@ -18,6 +18,13 @@ static class Native
     [DllImport("user32")] internal static extern IntPtr GetForegroundWindow();
     [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr window, out int pid);
     [DllImport("user32")] static extern bool GetWindowRect(IntPtr w, out RectI rect);
+    [DllImport("user32")] static extern bool SetWindowPos(IntPtr w, IntPtr after, int x, int y, int width, int height, uint flags);
+    internal static void Move(IntPtr hwnd, Point origin)
+    {
+        const uint noSize = 1, noZOrder = 4, noActivate = 16;
+        SetWindowPos(hwnd, IntPtr.Zero, (int)Math.Round(origin.X), (int)Math.Round(origin.Y),
+            0, 0, noSize | noZOrder | noActivate);
+    }
     [DllImport("user32")] static extern int GetWindowLongW(IntPtr w, int index);
     [DllImport("user32")] static extern int SetWindowLongW(IntPtr w, int index, int value);
     [DllImport("user32")] static extern IntPtr GetShellWindow();
@@ -80,12 +87,30 @@ sealed class Pet : Window
         anchor.Show();
         Owner = anchor;
         SourceInitialized += (_, _) => Native.Passive(Handle, through);
+        // Keep the grabbed point under the pointer even when the top of a pet
+        // crosses a monitor boundary. The shell's title-bar move loop can push it back.
+        Vector? grab = null;
         MouseLeftButtonDown += (_, e) =>
         {
             if (!Over(e.GetPosition(image))) return;
             e.Handled = true;
             if (e.ClickCount == 2) { paused = !paused; desk.Changed(); return; }
-            if (!locked && e.LeftButton == MouseButtonState.Pressed) { DragMove(); Snap(true); desk.Changed(); }
+            if (!locked && e.LeftButton == MouseButtonState.Pressed && CaptureMouse())
+                grab = PointToScreen(e.GetPosition(this)) - PointToScreen(new Point());
+        };
+        MouseMove += (_, e) =>
+        {
+            if (grab is not Vector offset || !IsMouseCaptured) return;
+            if (e.LeftButton != MouseButtonState.Pressed) { ReleaseMouseCapture(); return; }
+            Native.Move(Handle, PointToScreen(e.GetPosition(this)) - offset);
+            e.Handled = true;
+        };
+        MouseLeftButtonUp += (_, _) => { if (grab != null) ReleaseMouseCapture(); };
+        LostMouseCapture += (_, _) =>
+        {
+            if (grab == null) return;
+            grab = null;
+            if (!closed) { Snap(true); desk.Changed(); }
         };
         MouseWheel += (_, e) =>
         {
@@ -100,7 +125,13 @@ sealed class Pet : Window
         timer.Tick += (_, _) => Tick();
         timer.Interval = TimeSpan.FromMilliseconds(33); timer.Start();
         Closing += (_, _) => { if (!desk.Closing) desk.Remember(Position()); };
-        Closed += (_, _) => { closed = true; timer.Stop(); desk.Pets.Remove(this); desk.Changed(); if (!desk.Closing) anchor.Close(); };
+        bool anchorClosing = false;
+        anchor.Closing += (_, _) => anchorClosing = true;
+        Closed += (_, _) =>
+        {
+            closed = true; timer.Stop(); desk.Pets.Remove(this); desk.Changed();
+            if (!desk.Closing && !anchorClosing) anchor.Close();
+        };
     }
     bool Over(Point pos)
     {
@@ -130,18 +161,27 @@ sealed class Pet : Window
     {
         RestoreDesktop(VirtualDesktops.Read(Native.GetForegroundWindow()));
         through = false; locked = false; Native.Passive(Handle, false);
-        Left = 60 + desk.Pets.IndexOf(this) * 32; Top = 80; Snap(false);
+        var area = SystemParameters.WorkArea;
+        int index = Math.Max(0, desk.Pets.IndexOf(this));
+        // Center oversized pets and keep the rest wholly in the primary work area.
+        double Place(double space, double size, double offset) =>
+            size > space ? (space - size) / 2 : Math.Min(offset, space - size);
+        Left = area.Left + Place(area.Width, Width, 60 + index % 12 * 32);
+        Top = area.Top + Place(area.Height, Height, 80 + index / 12 % 8 * 32);
     }
     public void Snap(bool magnet)
     {
+        if (!desk.Options.LimitToMonitor) return;
         var actual = PresentationSource.FromVisual(this); if (actual == null) return;
         var matrix = actual.CompositionTarget.TransformFromDevice;
-        var monitor = System.Windows.Forms.Screen.FromHandle(Handle).WorkingArea;
+        // WorkingArea reserves space for the taskbar, including side-docked bars.
+        // Use the same bounds for dragging, resizing and restoring a layout.
+        var screen = System.Windows.Forms.Screen.FromHandle(Handle);
+        var monitor = desk.Options.OverlapTaskbar ? screen.Bounds : screen.WorkingArea;
         var a = matrix.Transform(new Point(monitor.Left, monitor.Top));
         var b = matrix.Transform(new Point(monitor.Right, monitor.Bottom));
         double Edge(double pos, double min, double max)
         {
-            if (pos < min - Width || pos > max + Width) return min;
             if (magnet && desk.Options.Snap) { if (Math.Abs(pos - min) < 18) return min; if (Math.Abs(pos - max) < 18) return max; }
             return Math.Clamp(pos, min, Math.Max(min, max));
         }

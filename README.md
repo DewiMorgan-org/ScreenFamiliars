@@ -21,13 +21,12 @@ The viewer reads installed bundles and local save metadata. It writes preference
 
 - `--villa 1234` requests one Villa model by numeric ID. A running instance receives the request and updates the library filter for this launch.
 - `--startup` restores a saved layout without opening the browser when restoration succeeds.
-- `--unrestricted` is an explicit local testing mode that lists installed models without save filtering. It can reveal unreleased content. It is not an access control boundary.
 
 ### Saved pets
 
 Pets can straddle monitors, overlap the taskbar and hang off any edge. Resizing and reopening preserve that freedom. Use **Recover all pets** from the tray to bring lost pets back to the primary work area. To keep pets within one screen, enable **Keep each pet on one monitor** in Settings. You can then choose whether to snap to nearby edges or reserve space for the taskbar. Windows may bring the taskbar or Start menu forward while you use them.
 
-Both launch modes share one desktop. Saved pets can reappear on a normal launch even if you first selected them in testing mode. The normal library remains filtered. Close a pet to remove it from the active layout, or turn off automatic restoration in Settings. Animation selectors appear only when there are multiple clips.
+Close a pet to remove it from the active layout, or turn off automatic restoration in Settings. Animation selectors appear only when there are multiple clips.
 
 Changes to the layout are saved automatically to `%LOCALAPPDATA%\ScreenFamiliars\desktop.json`. The viewer imports the previous settings files on first use and leaves them in place. Positions, size, playback rate, model, clip, playback position, mirror, pause, always-on-top, lock and click-through state are stored for each instance. Windows virtual desktop placement is restored when the shell supports it and the desktop still exists. Use **Recover all pets** from the tray if a monitor or desktop goes away.
 

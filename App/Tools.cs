@@ -7,7 +7,7 @@ namespace ScreenFamiliars;
 
 static class Tools
 {
-    static Window Panel(string title, StackPanel body, Window? parent = null) => new()
+    static Window Panel(string title, UIElement body, Window? parent = null) => new()
     {
         Title = title,
         Owner = parent,
@@ -155,6 +155,16 @@ static class Tools
             desk.Refresh(); desk.Save(); win.Close();
         });
         ActionButton(buttons, "Cancel", win.Close);
+        ActionButton(buttons, "Licenses", () =>
+        {
+            using var reader = new StreamReader(typeof(Tools).Assembly.GetManifestResourceStream("ThirdPartyNotices")!);
+            var notices = new TextBox
+            {
+                Text = reader.ReadToEnd(), IsReadOnly = true, Width = 560, Height = 400, Padding = new Thickness(10),
+                TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+            };
+            Panel("ScreenFamiliars  /  Licenses", notices, win).ShowDialog();
+        });
         win.ShowDialog();
     }
 }

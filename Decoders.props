@@ -1,0 +1,8 @@
+<Project>
+  <ItemGroup>
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)THIRD-PARTY-NOTICES.txt" LogicalName="ThirdPartyNotices" />
+    <PackageReference Include="AssetRipper.TextureDecoder" Version="[2.7.0]" />
+    <PackageReference Include="AssetRipper.Conversions.UnityCrunch" Version="[1.0.4]" />
+    <PackageReference Include="System.Numerics.Tensors" Version="[10.0.16]" />
+  </ItemGroup>
+</Project>

@@ -31,7 +31,11 @@
    <Grid.ColumnDefinitions><ColumnDefinition Width="1.25*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="1*"/></Grid.ColumnDefinitions>
    <Border Background="White" Padding="8" CornerRadius="10">
     <DockPanel>
-     <TextBlock Name="Count" DockPanel.Dock="Top" Margin="8,4,8,8" Foreground="#53706C" FontWeight="SemiBold"/>
+     <DockPanel DockPanel.Dock="Top" Margin="8,2,6,8">
+      <ComboBox DockPanel.Dock="Right" Name="CategoryFilter" MinWidth="124" Padding="8,4"
+                AutomationProperties.Name="Animation type" ToolTip="Filter by animation type"/>
+      <TextBlock Name="Count" VerticalAlignment="Center" Foreground="#53706C" FontWeight="SemiBold"/>
+     </DockPanel>
      <ListBox Name="Rows" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.VirtualizationMode="Recycling" HorizontalContentAlignment="Stretch">
       <ListBox.ItemTemplate><DataTemplate>
        <Grid Margin="8,6" Loaded="OnRow" DataContextChanged="OnRecycled"><Grid.ColumnDefinitions><ColumnDefinition Width="49"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>

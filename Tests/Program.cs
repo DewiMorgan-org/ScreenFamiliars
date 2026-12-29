@@ -4,10 +4,28 @@ using ScreenFamiliars;
 
 if (!args.Contains("--local"))
 {
+    using var notices = new StreamReader(typeof(Pixels).Assembly.GetManifestResourceStream("ThirdPartyNotices")!);
+    if (!notices.ReadToEnd().Contains("UnityCrunch")) throw new Exception("Missing decoder notices");
+    if (Entry.DisplayName("MrsLaviniaStories", "Portrait", 42) != "Mrs Lavinia" ||
+        Entry.DisplayName("KlaraLederhosen", "Villa", 42) != "Klara Lederhosen" ||
+        Entry.DisplayName("PilotStories_Winter", "Portrait", 42) != "Pilot Winter" ||
+        Entry.DisplayName("Dialog_LauraBP_SkeletonData", "Portrait", 42) != "Laura BP" ||
+        Entry.DisplayName("10_battle_dark_archer", "Hero", 10) != "Dark Archer" ||
+        Entry.DisplayName("", "Hero", 10) != "Hero 10")
+        throw new Exception("Manifest names");
     var red = Pixels.Decode(1, 1, 4, new byte[] { 200, 0, 0, 128 }, false);
     if (!red.Data.SequenceEqual(new byte[] { 0, 0, 100, 128 })) throw new Exception("alpha");
     var dxt = Pixels.Decode(4, 4, 10, new byte[] { 0, 248, 0, 0, 0, 0, 0, 0 }, false);
     if (dxt.Data[2] != 255 || dxt.Data[3] != 255) throw new Exception("DXT1");
+    // Mode 6. All endpoints, shared bits and indices set to one give opaque white.
+    byte[] block = Enumerable.Repeat((byte)255, 16).ToArray();
+    block[0] = 0xC0;
+    if (Pixels.Decode(4, 4, 25, block, false).Data.Any(b => b != 255)) throw new Exception("BC7");
+    foreach (int format in new[] { 25, 29 })
+    {
+        try { Pixels.Decode(4, 4, format, new byte[12], false); throw new Exception("Truncated compressed texture"); }
+        catch (InvalidDataException) { }
+    }
     var missing = new Settings(); foreach (var game in Game.All) missing.Folders[game.Id] = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
     if (new Library(missing, false).Items.Count != 0) throw new Exception("Missing game");
     string labels = Path.GetTempFileName();
@@ -123,7 +141,7 @@ foreach (var game in Game.All)
         }
         catch (Exception ex)
         {
-            if (entry.Game.Id == "HornyVilla") Environment.ExitCode = 1;
+            Environment.ExitCode = 1;
             if (!args.Contains("--all")) Console.WriteLine(ex);
             else Console.WriteLine(entry.Key + " " + ex.GetBaseException().Message);
             status = ex.GetType().Name + " " + ex.Message.Split(' ').First();

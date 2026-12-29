@@ -7,7 +7,7 @@ A Windows desktop animation viewer for local Steam installations of Horny Villa,
 1. Install the [x64 .NET 10 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) if needed.
 2. Download ScreenFamiliars.exe and its checksum from [Releases](https://github.com/DewiMorgan-org/ScreenFamiliars/releases). The preview is unsigned. Check the file with Get-FileHash or build from source.
 3. Start the viewer. Steam discovery is automatic. Use **Settings** to override folders or choose a save. Play and save first if a game has no local save. Click **Refresh** after unlocking a new character.
-4. Filter by game, name or ID. Choose a model and clip, then **Float on desktop**. Asset names sometimes differ from in-game names. A star marks a favorite.
+4. Filter by game and animation type. Search words in any order, including a localized name, the original asset name or a numeric ID. A star marks a favorite. Choose a model and clip, then **Float on desktop**.
 
 Drag the visible art to move it. Scroll over it to resize, hold Shift while scrolling to change speed, or double-click to pause. Right-click to change the animation, replace, mirror, duplicate, lock or close a pet. **Control bar** adjusts all pets. **Layouts** saves groups. **Settings** controls fullscreen hiding, edge snapping, restoring the last layout and rotating favorites.
 
@@ -35,7 +35,7 @@ Changes to the layout are saved automatically to `%LOCALAPPDATA%\ScreenFamiliars
 
 ## Build and check
 
-Use the x64 .NET 10 SDK on Windows. No game files are needed to build.
+Use the x64 .NET 10 SDK on Windows. No game files are needed to build. NuGet restores the pinned libraries in [Decoders.props](Decoders.props) for BC7 and single-level Unity Crunch DXT5 textures. The viewer decodes them locally. See **Settings → Licenses** or [third-party notices](THIRD-PARTY-NOTICES.txt) for their terms.
 
 The viewer build generates its Windows and tray icon from the original vector drawing in `Icons/ScreenFamiliars.cs`. To create the multi-size icon separately, run `dotnet run --project Icons -- artifacts/ScreenFamiliars.ico`.
 
@@ -46,6 +46,14 @@ dotnet publish App -c Release -r win-x64 --self-contained false -p:PublishSingle
 ```
 
 For a read-only numerical rendering check on a machine with the games installed, run `dotnet run --project Tests -c Release -- --local --all`. This examines installed bundles including locked models, reports counts and unsupported entries, and saves no frames. Omit --all for a sample.
+
+## Windows publisher verification
+
+You can compare `Get-FileHash .\ScreenFamiliars.exe` with the SHA-256 in the release. This checks that the file matches the published build. It does not establish publisher identity. A self-signed certificate is only trusted where its issuer is already trusted. Keep Windows security checks enabled.
+
+For a future signed release, compare two clean **unsigned** builds first. Authenticode-sign and timestamp the final executable with a publicly trusted identity. Check the publisher and timestamp with `signtool verify /pa /v ScreenFamiliars.exe`, then test that exact file. Generate the release checksum and any installer pins **after** signing. Never re-sign a published version in place. Each installer needs its own signature.
+
+[Microsoft’s SmartScreen guidance](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) explains why new builds may still show warnings. [Artifact Signing](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart) offers managed public signing in supported regions.
 
 ## License
 

@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace ScreenFamiliars;
 
 record Game(string Id, string Title, string AppId)
@@ -9,8 +11,19 @@ record Game(string Id, string Title, string AppId)
 }
 record Entry(Game Game, int Id, string Category, string FileName, string Name)
 {
+    public string AssetName { get; init; } = "";
     public string Key => $"{Game.Id}/{Category}/{Id}";
     public string Label => $"{Game.Title}  ·  {Category} {Id}";
+
+    internal static string DisplayName(string asset, string category, int id)
+    {
+        // Normalize export conventions only. Localized Gallery names stay verbatim.
+        string text = category == "Hero" ? Regex.Replace(asset, @"^\d+_battle_", "") : asset;
+        text = Regex.Replace(text, @"(^Dialog_|_SkeletonData$|Stories(?=_|$))", "");
+        var words = Regex.Split(text, @"[_\s]+|(?<=[\p{Ll}\d])(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})");
+        var title = string.Join(" ", words.Where(w => w.Length > 0).Select(w => char.ToUpperInvariant(w[0]) + w[1..]));
+        return title.Length == 0 || int.TryParse(title, out _) ? $"{category} {id}" : title;
+    }
 }
 sealed class Library
 {
@@ -98,10 +111,10 @@ sealed class Library
                         var lines = File.Exists(manifest) ? File.ReadAllLines(manifest) : [];
                         if (lines.Length > 0 && !lines.Any(line => line.Trim() == "- Class: 49")) continue;
                         var asset = lines.FirstOrDefault(l => l.StartsWith("- Assets/"));
-                        string name = Path.GetFileNameWithoutExtension(asset ?? "").Replace('_', ' ').Trim();
-                        if (name.Length == 0 || int.TryParse(name, out _)) name = category + " " + id;
-                        if (g.Id == "HornyVilla" && villaLabels.TryGetValue(id, out var localized)) name = localized;
-                        Items.Add(new(g, id, category, file, name));
+                        string raw = Path.GetFileNameWithoutExtension(asset ?? "").Trim();
+                        string name = g.Id == "HornyVilla" && villaLabels.TryGetValue(id, out var localized)
+                            ? localized : Entry.DisplayName(raw, category, id);
+                        Items.Add(new(g, id, category, file, name) { AssetName = raw });
                     }
                 }
                 if (g.Id != "IsekaiWaifuOverlord") Scan("employee/skins", "Villa", "animation");

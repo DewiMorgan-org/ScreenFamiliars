@@ -21,4 +21,5 @@
           Outputs="$(ApplicationIcon)" Condition="'$(DesignTimeBuild)' != 'true'">
     <Exec Command="dotnet run --project ../Icons/Icons.csproj --configuration $(Configuration) --no-launch-profile -- &quot;$(MSBuildProjectDirectory)/$(ApplicationIcon)&quot;" />
   </Target>
+  <Import Project="../Decoders.props" />
 </Project>

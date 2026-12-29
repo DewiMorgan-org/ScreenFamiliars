@@ -12,6 +12,8 @@ sealed class Card(Desktop desk, Entry entry) : INotifyPropertyChanged
     public Entry Entry => entry;
     public string Title => entry.Name;
     public string Subtitle => entry.Label;
+    readonly string search = $"{entry.Name} {entry.Label} {entry.AssetName} {Entry.DisplayName(entry.AssetName, entry.Category, entry.Id)}";
+    public bool Matches(string[] terms) => terms.All(term => search.Contains(term, StringComparison.OrdinalIgnoreCase));
     public string Star => desk.Options.Favorites.Contains(entry.Key) ? "★" : "";
     public string Badge => Thumb == null ? entry.Category[..1] : "";
     public BitmapSource? Thumb { get; private set; }
@@ -38,7 +40,8 @@ partial class LibraryWindow : Window
         desk = desktop; InitializeComponent(); Title = desk.Title;
         GameFilter.ItemsSource = new[] { "All games" }.Concat(Game.All.Select(x => x.Title));
         GameFilter.SelectedIndex = 0;
-        GameFilter.SelectionChanged += (_, _) => Filter();
+        GameFilter.SelectionChanged += (_, _) => UpdateCategories();
+        CategoryFilter.SelectionChanged += CategoryChanged;
         Query.TextChanged += (_, _) => Filter();
         Stars.Click += (_, _) => Filter();
         Reload.Click += (_, _) => desk.Refresh();
@@ -78,16 +81,38 @@ partial class LibraryWindow : Window
         Mode.Text = desk.All ? "UNRESTRICTED   /   Local library" : "MY COLLECTION   /   Unlocked animations";
         cards = desk.Catalog.Items.Select(e => new Card(desk, e)).ToList();
         Message(desk.Catalog.Notices.Count == 0 ? "Drag to move   ·   Wheel to resize   ·   Shift + wheel for speed   ·   Right-click for controls" : string.Join("\n", desk.Catalog.Notices));
+        UpdateCategories();
+    }
+    Game? SelectedGame => GameFilter.SelectedIndex > 0 ? Game.All[GameFilter.SelectedIndex - 1] : null;
+    void CategoryChanged(object sender, SelectionChangedEventArgs e) => Filter();
+    void UpdateCategories()
+    {
+        var selected = CategoryFilter.SelectedItem as string;
+        var game = SelectedGame;
+        var choices = cards.Where(c => game == null || c.Entry.Game == game)
+            .Select(c => c.Entry.Category).Distinct().Order().Prepend("All types").ToArray();
+        CategoryFilter.SelectionChanged -= CategoryChanged;
+        CategoryFilter.ItemsSource = choices;
+        CategoryFilter.SelectedIndex = Math.Max(0, Array.IndexOf(choices, selected));
+        CategoryFilter.IsEnabled = choices.Length > 2;
+        CategoryFilter.SelectionChanged += CategoryChanged;
         Filter();
     }
     void Filter()
     {
-        var list = cards.Where(c => (GameFilter.SelectedIndex <= 0 || c.Entry.Game == Game.All[GameFilter.SelectedIndex - 1]) &&
-            (Stars.IsChecked != true || c.Star != "") && (c.Title + " " + c.Subtitle).Contains(Query.Text.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+        var game = SelectedGame;
+        var category = CategoryFilter.SelectedIndex > 0 ? CategoryFilter.SelectedItem as string : null;
+        var terms = Query.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var key = (Rows.SelectedItem as Card)?.Entry.Key;
+        bool favorites = Stars.IsChecked == true;
+        var list = cards.Where(c => (game == null || c.Entry.Game == game) &&
+            (category == null || category == c.Entry.Category) &&
+            (!favorites || c.Star != "") && c.Matches(terms)).ToList();
         Placeholder.Visibility = Query.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        Count.Text = $"{list.Count} animations";
+        Count.Text = list.Count == 1 ? "1 animation" : $"{list.Count} animations";
         Rows.ItemsSource = list;
-        Rows.SelectedIndex = list.Count > 0 ? 0 : -1;
+        Rows.SelectedItem = list.Find(c => c.Entry.Key == key) ?? list.FirstOrDefault();
+        if (Rows.SelectedItem != null) Rows.ScrollIntoView(Rows.SelectedItem);
         if (list.Count == 0) Status.Text = "No matching animations.\nTry another filter or refresh after saving.";
     }
     void OnRow(object sender, RoutedEventArgs e) => Thumbnail((FrameworkElement)sender);

@@ -155,11 +155,20 @@ sealed class Desktop
         if (entry == null) { Browse(); browser.Message("This animation is unavailable in the local save. Save the game and refresh."); return; }
         if (!await Add(entry, Options.Remembered.GetValueOrDefault(entry.Key))) Browse();
     }
-    public async Task<(Player Scene, string Model, string[] Names)> Load(Entry entry, string? model = null, CancellationToken cancel = default, string? clip = null, double time = 0)
+    public void ChooseRenderer(Entry entry, string model, bool native)
+    {
+        Options.RenderChoices[entry.Key + "/" + model] = native;
+        Changed();
+    }
+    public void RenderError(Exception error) =>
+        tray.ShowBalloonTip(4000, "Kept the current renderer", error.GetBaseException().Message, Forms.ToolTipIcon.Warning);
+    public async Task<(Player Scene, string Model, string[] Names)> Load(Entry entry, string? model = null,
+        CancellationToken cancel = default, string? clip = null, double time = 0, bool? native = null, bool strict = false)
     {
         await decode.WaitAsync(cancel);
         try
         {
+            var choices = new Dictionary<string, bool>(Options.RenderChoices);
             return await Task.Run(() =>
             {
                 cancel.ThrowIfCancellationRequested();
@@ -168,8 +177,21 @@ sealed class Desktop
                     throw new InvalidDataException("Multiple portraits share this file. Their individual unlocks could not be confirmed.");
                 string chosen = model ?? names.FirstOrDefault() ?? throw new InvalidDataException("No supported animation in this bundle.");
                 if (!names.Contains(chosen)) throw new InvalidDataException("This model has changed.");
-                var scene = bundle.Load(chosen);
-                scene.Paint(clip != null && scene.Animations.ContainsKey(clip) ? clip : scene.DefaultClip, time);
+                bool? preference = native;
+                if (preference == null && choices.TryGetValue(entry.Key + "/" + chosen, out var choice)) preference = choice;
+                Player Ready(bool? useNative)
+                {
+                    var scene = bundle.Load(chosen, useNative);
+                    scene.Paint(clip != null && scene.Animations.ContainsKey(clip) ? clip : scene.DefaultClip, time);
+                    return scene;
+                }
+                Player scene;
+                try { scene = Ready(preference); }
+                catch (Exception e) when (!strict && preference != null && e is not OutOfMemoryException)
+                {
+                    // An old preference should never strand a pet after a game update.
+                    scene = Ready(null);
+                }
                 return (scene, chosen, names);
             }, cancel);
         }
@@ -179,7 +201,7 @@ sealed class Desktop
     {
         try
         {
-            var data = await Load(entry, saved?.Model, clip: saved?.Clip, time: saved?.Playhead ?? 0);
+            var data = await Load(entry, saved?.Model, clip: saved?.Clip, time: saved?.Playhead ?? 0, native: saved?.NativeRender);
             if (Closing || (!restoring && !Catalog.Items.Contains(entry) && !Pets.Any(p => p.Entry == entry))) return false;
             var pet = new Pet(this, entry, data.Scene, data.Model, saved);
             if (replace != null && Pets.Contains(replace)) { pet.Left = replace.Left; pet.Top = replace.Top; }

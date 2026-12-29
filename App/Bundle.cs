@@ -137,7 +137,9 @@ sealed class Bundle
 
     public string[] Models => text.Where(p => p.Key.EndsWith(".skel", StringComparison.OrdinalIgnoreCase) || p.Value.AsSpan().IndexOf("\"bones\""u8) >= 0)
         .Select(p => p.Key).Where(n => !n.Contains("vfx", StringComparison.OrdinalIgnoreCase) && !n.Contains("BasicAttack", StringComparison.OrdinalIgnoreCase)).Order().ToArray();
-    public Player Load(string name)
+    public static bool RequiresNative(string name) => name.EndsWith(".skel", StringComparison.OrdinalIgnoreCase);
+
+    public Player Load(string name, bool? native = null)
     {
         var atlases = text.Keys.Where(k => k.EndsWith(".atlas", StringComparison.OrdinalIgnoreCase)).ToArray();
         if (!text.TryGetValue(name.Replace(".skel", "", StringComparison.OrdinalIgnoreCase) + ".atlas", out var atlas))
@@ -154,13 +156,16 @@ sealed class Bundle
             if (page.Width * page.Height > remaining) throw new InvalidDataException("Oversized atlas");
             return page;
         }
-        bool binary = name.EndsWith(".skel", StringComparison.OrdinalIgnoreCase);
+        bool binary = RequiresNative(name);
+        Player Local() => new JsonPlayer(new SpineScene(Encoding.UTF8.GetString(text[name]).TrimStart('\uFEFF'), new SpineAtlas(atlasText, Get)));
+        if (native == false)
+        {
+            if (binary) throw new InvalidDataException("Binary animations require native render.");
+            return Local();
+        }
         // JSON exports also use weighted deform, path and transform constraints.
         // Evaluate them with the same verified runtime as the binary exports.
         try { return new InstalledPlayer(file, text[name], atlasText, Get, binary); }
-        catch (InvalidDataException) when (!binary)
-        {
-            return new JsonPlayer(new SpineScene(Encoding.UTF8.GetString(text[name]).TrimStart('\uFEFF'), new SpineAtlas(atlasText, Get)));
-        }
+        catch (InvalidDataException) when (!binary && native == null) { return Local(); }
     }
 }

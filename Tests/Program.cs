@@ -29,10 +29,12 @@ if (!args.Contains("--local"))
         var migrated = Settings.Read(settings);
         if (migrated.Last.Single() != item) throw new Exception("Layout migration");
         migrated.Remembered[item.Key] = item;
-        migrated.Groups["test"] = [item, item with { X = 12 }];
+        migrated.Groups["test"] = [item, item with { X = 12, NativeRender = false }];
+        migrated.RenderChoices["test/model"] = false;
         migrated.Write(settings);
         var saved = Settings.Read(settings);
-        if (saved.Last.Single() != item || saved.Remembered["test"] != item || saved.Speed != 1.3 ||
+        if (saved.Groups["test"][1].NativeRender != false || saved.RenderChoices["test/model"] ||
+            saved.Last.Single() != item || saved.Remembered["test"] != item || saved.Speed != 1.3 ||
             saved.Groups["test"][1].X != 12 || saved.Scale != 1.1 || !saved.Paused) throw new Exception("Layout round trip");
     }
     finally
@@ -70,6 +72,9 @@ foreach (var game in Game.All)
                     && entry.Id is 1021 or 12602 or 1026 or 1031 or 1043 or 1113 or 1007 or 1077 or 1086 or 1107 or 11407)
                 {
                     if (scene is not InstalledPlayer) throw new Exception("Unexpected pose fallback");
+                    var alternate = reader.Load(model, false);
+                    alternate.Paint(alternate.DefaultClip, 0);
+                    if (alternate is not JsonPlayer || !alternate.HasInk()) throw new Exception("Alternate renderer regression");
                     scene.SetDetail(2);
                     scene.Paint(clip.Key, 0);
                     if (scene.PixelWidth != 2 * scene.W || scene.Frame.Length != 16 * scene.W * scene.H || !scene.HasInk())
@@ -112,7 +117,13 @@ foreach (var game in Game.All)
                 }
             }
         }
-        catch (Exception ex) { if (!args.Contains("--all")) Console.WriteLine(ex); else Console.WriteLine(entry.Key + " " + ex.GetBaseException().Message); status = ex.GetType().Name + " " + ex.Message.Split(' ').First(); }
+        catch (Exception ex)
+        {
+            if (entry.Game.Id == "HornyVilla") Environment.ExitCode = 1;
+            if (!args.Contains("--all")) Console.WriteLine(ex);
+            else Console.WriteLine(entry.Key + " " + ex.GetBaseException().Message);
+            status = ex.GetType().Name + " " + ex.Message.Split(' ').First();
+        }
         results.AddOrUpdate(entry.Category + " " + status, 1, (_, n) => n + 1);
     });
     foreach (var item in results.OrderBy(i => i.Key)) Console.WriteLine($"{item.Key}: {item.Value}");

@@ -48,7 +48,11 @@
      <Image Name="Preview" Margin="4"/><TextBlock Name="Status" TextWrapping="Wrap" Foreground="#DBEEE6" VerticalAlignment="Center" HorizontalAlignment="Center" TextAlignment="Center"/>
      <TextBlock Name="Caption" Grid.Row="1" Foreground="White" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,7"/>
      <ComboBox Grid.Row="2" Name="Variants" Margin="0,0,0,6" Padding="6"/>
-     <ComboBox Grid.Row="3" Name="Clips" Padding="6"/>
+     <DockPanel Grid.Row="3" LastChildFill="True">
+      <CheckBox Name="NativeRender" Content="Native render" Foreground="White" VerticalAlignment="Center"
+                DockPanel.Dock="Right" Margin="10,4,0,4" Visibility="Collapsed" ToolTipService.ShowOnDisabled="True"/>
+      <ComboBox Name="Clips" Padding="6" Visibility="Collapsed"/>
+     </DockPanel>
      <DockPanel Grid.Row="4" Margin="0,12,0,0">
       <Button Name="Favorite" DockPanel.Dock="Right" Content="☆" FontSize="17" Margin="8,0,0,0" ToolTip="Toggle favorite"/>
       <Button Name="Float" Content="Float on desktop" Background="#96E4C4" FontWeight="SemiBold" IsEnabled="False"/>

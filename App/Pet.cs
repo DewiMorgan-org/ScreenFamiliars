@@ -48,7 +48,8 @@ sealed class Pet : Window
         Opacity = 0, Focusable = false, WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize
     };
     IntPtr AnchorHandle => new WindowInteropHelper(anchor).Handle;
-    readonly Player player;
+    Player player;
+    bool switching;
     readonly string model;
     readonly Image image = new() { Stretch = Stretch.Fill, RenderTransformOrigin = new Point(.5, .5) };
     WriteableBitmap bitmap;
@@ -111,7 +112,7 @@ sealed class Pet : Window
         return pixel[3] > 8;
     }
     public Placement Position() => new(Entry.Key, model, clip, Left, Top, scale, speed, flip, locked, through,
-        Topmost, paused, VirtualDesktops.Read(AnchorHandle), time);
+        Topmost, paused, VirtualDesktops.Read(AnchorHandle), time, player is InstalledPlayer);
     Guid observedDesktop;
     public void RestoreDesktop(Guid id)
     {
@@ -181,11 +182,32 @@ sealed class Pet : Window
             string next = clip; double frame = time;
             timer.Interval = TimeSpan.FromMilliseconds(Math.Clamp(30 + desk.Pets.Count * 4, 34, 100));
             lastRatio = ratio;
-            await Task.Run(() => { player.SetDetail(ratio); player.Paint(next, frame); });
-            if (!closed) Display();
+            var current = player;
+            await Task.Run(() => { current.SetDetail(ratio); current.Paint(next, frame); });
+            if (!closed && current == player) Display();
         }
         catch (Exception) { paused = true; }
         finally { busy = false; }
+    }
+    internal async Task SwitchRenderer()
+    {
+        if (closed || switching || Bundle.RequiresNative(model)) return;
+        switching = true;
+        try
+        {
+            bool native = player is not InstalledPlayer;
+            var data = await desk.Load(Entry, model, clip: clip, time: time, native: native, strict: true);
+            if (closed) return;
+            player = data.Scene;
+            if (!player.Animations.ContainsKey(clip)) { clip = player.DefaultClip; time = 0; }
+            lastRatio = 1;
+            Display();
+            ResizePet(false);
+            Snap(false);
+            desk.ChooseRenderer(Entry, model, native);
+        }
+        catch (Exception error) { if (!closed) desk.RenderError(error); }
+        finally { switching = false; }
     }
     void Menu()
     {
@@ -197,6 +219,11 @@ sealed class Pet : Window
         }
         Item(model, () => { }).IsEnabled = false;
         Item(paused ? "Play" : "Pause", () => paused = !paused);
+        var render = Item("Native render", () => _ = SwitchRenderer(), player is InstalledPlayer);
+        render.IsEnabled = !switching && !Bundle.RequiresNative(model);
+        ToolTipService.SetShowOnDisabled(render, true);
+        render.ToolTip = Bundle.RequiresNative(model) ? "Binary animations require the installed Spine runtime."
+            : "Use the installed game's Spine runtime for poses.";
         if (player.Animations.Count > 1)
         {
             var clips = new MenuItem { Header = "Animation" }; menu.Items.Add(clips);

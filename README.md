@@ -29,7 +29,7 @@ Both launch modes share one desktop. Saved pets can reappear on a normal launch 
 
 Changes to the layout are saved automatically to `%LOCALAPPDATA%\ScreenFamiliars\desktop.json`. The viewer imports the previous settings files on first use and leaves them in place. Positions, size, playback rate, model, clip, playback position, mirror, pause, always-on-top, lock and click-through state are stored for each instance. Windows virtual desktop placement is restored when the shell supports it and the desktop still exists. Use **Recover all pets** from the tray if a monitor or desktop goes away.
 
-Where available, the viewer uses the recognized installed runtime to pose JSON and binary models. Larger windows can render up to twice the original viewer resolution per axis. Actual detail depends on the game's texture sheets.
+**Native render** uses the installed game's Spine runtime to calculate poses by default. If a pose looks wrong, try switching it in the library preview or by right-clicking a pet. You can compare the two renderers without closing the pet. The viewer remembers your choice for the model and saves each active pet's renderer in its layout. Binary models require the installed runtime, so their checkbox stays on. Larger windows can render up to twice the previous resolution per axis. Actual detail depends on the game's texture sheets.
 
 ## Build and check
 

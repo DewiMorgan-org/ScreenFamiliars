@@ -3,12 +3,13 @@ namespace ScreenFamiliars;
 
 sealed record Placement(string Key, string Model, string Clip, double X, double Y, double Scale, double Speed,
     bool Flip = false, bool Locked = false, bool Through = false, bool Top = true, bool Paused = false,
-    Guid DesktopId = default, double Playhead = 0);
+    Guid DesktopId = default, double Playhead = 0, bool? NativeRender = null);
 
 sealed class Settings
 {
     public static readonly string Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ScreenFamiliars");
     public Dictionary<string, Placement> Remembered { get; set; } = [];
+    public Dictionary<string, bool> RenderChoices { get; set; } = [];
     public bool Paused { get; set; }
     public Dictionary<string, string> Folders { get; set; } = [];
     public Dictionary<string, string> Profiles { get; set; } = [];
@@ -30,7 +31,7 @@ sealed class Settings
             if (File.Exists(file))
             {
                 var o = JsonSerializer.Deserialize<Settings>(File.ReadAllText(file));
-                if (o is { Folders: not null, Profiles: not null, Groups: not null, Favorites: not null, Last: not null, Remembered: not null } && o.Scale is >= .2 and <= 3 && o.Speed is >= .1 and <= 4) return o;
+                if (o is { Folders: not null, Profiles: not null, Groups: not null, Favorites: not null, Last: not null, Remembered: not null, RenderChoices: not null } && o.Scale is >= .2 and <= 3 && o.Speed is >= .1 and <= 4) return o;
             }
         }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { }

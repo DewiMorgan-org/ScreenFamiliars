@@ -7,7 +7,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <Version>1.0.0</Version>
-    <InformationalVersion>1.0.0-preview.4</InformationalVersion>
+    <InformationalVersion>1.0.0-preview.5</InformationalVersion>
     <ApplicationIcon>obj/$(Configuration)/ScreenFamiliars.ico</ApplicationIcon>
     <Configurations>Debug;Release</Configurations>
     <DebugType>none</DebugType>
@@ -21,4 +21,11 @@
           Outputs="$(ApplicationIcon)" Condition="'$(DesignTimeBuild)' != 'true'">
     <Exec Command="dotnet run --project ../Icons/Icons.csproj --configuration $(Configuration) --no-launch-profile -- &quot;$(MSBuildProjectDirectory)/$(ApplicationIcon)&quot;" />
   </Target>
+  <Target Name="UsePreviewHost" AfterTargets="PrepareForBundle" Condition="'$(PreviewHost)' != ''">
+    <ItemGroup>
+      <FilesToBundle Remove="@(FilesToBundle)" Condition="'%(FilesToBundle.RelativePath)' == '$(AppHostFile)'" />
+      <FilesToBundle Include="$(PreviewHost)" RelativePath="$(AppHostFile)" />
+    </ItemGroup>
+  </Target>
+  <Import Project="../Decoders.props" />
 </Project>

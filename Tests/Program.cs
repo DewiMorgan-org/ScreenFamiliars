@@ -2,12 +2,51 @@ global using System.IO;
 using System.Collections.Concurrent;
 using ScreenFamiliars;
 
+if (args.Contains("--compare-villa"))
+{
+    if (!args.Contains("--local")) throw new ArgumentException("Use --local to opt into the installed game scan.");
+    Environment.ExitCode = VillaComparison.Run();
+    return;
+}
+
 if (!args.Contains("--local"))
 {
+    if (Player.DetailFor(.65) != 1 || Player.DetailFor(1.26) != 1.5 || Player.DetailFor(3.5) != 3.5 ||
+        Player.DetailFor(7) != 7 || Player.DetailFor(12) != 8) throw new Exception("Zoom resolution");
+    byte[] ink = new byte[5 * 5 * 4];
+    ink[3] = 15;
+    if (VillaComparison.Measure(ink, 5, 5) != default) throw new Exception("Empty frame");
+    ink[4 * 6 + 3] = 16;
+    ink[4 * 13 + 3] = 255;
+    if (VillaComparison.Measure(ink, 5, 5) != new VillaComparison.Ink(3, 2, 2, false)) throw new Exception("Visible bounds");
+    ink[3] = 255;
+    if (!VillaComparison.Measure(ink, 5, 5).Edge ||
+        !VillaComparison.Significant(new(10, 12, 100, false), new(12, 12, 100, false)) ||
+        !VillaComparison.Significant(new(12, 12, 135, false), new(12, 12, 100, false)) ||
+        VillaComparison.Significant(new(11, 12, 100, false), new(12, 12, 105, false)))
+        throw new Exception("Frame comparison");
+    using var notices = new StreamReader(typeof(Pixels).Assembly.GetManifestResourceStream("ThirdPartyNotices")!);
+    if (!notices.ReadToEnd().Contains("UnityCrunch")) throw new Exception("Missing decoder notices");
+    if (Entry.DisplayName("MrsLaviniaStories", "Portrait", 42) != "Mrs Lavinia" ||
+        Entry.DisplayName("KlaraLederhosen", "Villa", 42) != "Klara Lederhosen" ||
+        Entry.DisplayName("PilotStories_Winter", "Portrait", 42) != "Pilot Winter" ||
+        Entry.DisplayName("Dialog_LauraBP_SkeletonData", "Portrait", 42) != "Laura BP" ||
+        Entry.DisplayName("10_battle_dark_archer", "Hero", 10) != "Dark Archer" ||
+        Entry.DisplayName("", "Hero", 10) != "Hero 10")
+        throw new Exception("Manifest names");
     var red = Pixels.Decode(1, 1, 4, new byte[] { 200, 0, 0, 128 }, false);
     if (!red.Data.SequenceEqual(new byte[] { 0, 0, 100, 128 })) throw new Exception("alpha");
     var dxt = Pixels.Decode(4, 4, 10, new byte[] { 0, 248, 0, 0, 0, 0, 0, 0 }, false);
     if (dxt.Data[2] != 255 || dxt.Data[3] != 255) throw new Exception("DXT1");
+    // Mode 6. All endpoints, shared bits and indices set to one give opaque white.
+    byte[] block = Enumerable.Repeat((byte)255, 16).ToArray();
+    block[0] = 0xC0;
+    if (Pixels.Decode(4, 4, 25, block, false).Data.Any(b => b != 255)) throw new Exception("BC7");
+    foreach (int format in new[] { 25, 29 })
+    {
+        try { Pixels.Decode(4, 4, format, new byte[12], false); throw new Exception("Truncated compressed texture"); }
+        catch (InvalidDataException) { }
+    }
     var missing = new Settings(); foreach (var game in Game.All) missing.Folders[game.Id] = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
     if (new Library(missing, false).Items.Count != 0) throw new Exception("Missing game");
     string labels = Path.GetTempFileName();
@@ -79,11 +118,21 @@ foreach (var game in Game.All)
                     var alternate = reader.Load(model, false);
                     alternate.Paint(alternate.DefaultClip, 0);
                     if (alternate is not JsonPlayer || !alternate.HasInk()) throw new Exception("Alternate renderer regression");
-                    scene.SetDetail(2);
-                    scene.Paint(clip.Key, 0);
-                    if (scene.PixelWidth != 2 * scene.W || scene.Frame.Length != 16 * scene.W * scene.H || !scene.HasInk())
-                        throw new Exception("Enlarged frame regression");
-                    scene.SetDetail(1);
+                    if (entry.Id == 1021 && alternate.Details.Contains("complex path"))
+                        throw new Exception("Skipped body path");
+                    foreach (var player in new[] { scene, alternate })
+                    {
+                        int w = player.W, h = player.H;
+                        player.SetDetail(3.5);
+                        player.Paint(clip.Key, 0);
+                        if (player.PixelWidth != Math.Ceiling(w * 3.5) || player.PixelHeight != Math.Ceiling(h * 3.5) ||
+                            player.Frame.Length != 4 * player.PixelWidth * player.PixelHeight || !player.HasInk())
+                            throw new Exception("Enlarged frame regression");
+                        player.SetDetail(1);
+                        player.Paint(clip.Key, 0);
+                        if (player.PixelWidth != w || player.PixelHeight != h || !player.HasInk())
+                            throw new Exception("Zoom reset regression");
+                    }
                 }
                 var hashes = new HashSet<int>();
                 for (int k = 0; k < (args.Contains("--all") ? 2 : 6); k++)
@@ -123,7 +172,7 @@ foreach (var game in Game.All)
         }
         catch (Exception ex)
         {
-            if (entry.Game.Id == "HornyVilla") Environment.ExitCode = 1;
+            Environment.ExitCode = 1;
             if (!args.Contains("--all")) Console.WriteLine(ex);
             else Console.WriteLine(entry.Key + " " + ex.GetBaseException().Message);
             status = ex.GetType().Name + " " + ex.Message.Split(' ').First();

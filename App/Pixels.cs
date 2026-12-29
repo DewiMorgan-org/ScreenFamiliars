@@ -1,12 +1,51 @@
 using System.Buffers.Binary;
+using AssetRipper.Conversions.UnityCrunch;
+using AssetRipper.TextureDecoder.Bc;
+using AssetRipper.TextureDecoder.Rgb.Formats;
 namespace ScreenFamiliars;
 
 static class Pixels
 {
+    // UnityCrunch uses shared decoder state. Library thumbnails can load concurrently.
+    static readonly object CrunchGate = new();
+
+    static byte[] UnpackDxt5(int w, int h, ReadOnlySpan<byte> data, int expected)
+    {
+        // Limit the decoder to single-face, single-level DXT5 exports matching the bundle.
+        if (data.Length < 74 || !data.StartsWith("Hx"u8) ||
+            BinaryPrimitives.ReadUInt16BigEndian(data[2..]) != 74 ||
+            BinaryPrimitives.ReadUInt32BigEndian(data[6..]) != data.Length ||
+            BinaryPrimitives.ReadUInt16BigEndian(data[12..]) != w ||
+            BinaryPrimitives.ReadUInt16BigEndian(data[14..]) != h ||
+            data[16] != 1 || data[17] != 1 || data[18] != 2)
+            throw new InvalidDataException("Unsupported Crunch header");
+        lock (CrunchGate)
+        {
+            if (!UnityCrunch.TryDecompress(data, out var blocks) || blocks.Length != expected)
+                throw new InvalidDataException("Invalid Crunch texture");
+            return blocks;
+        }
+    }
+
     // Unity stores rows bottom up. The renderer consumes premultiplied BGRA.
     public static Texture Decode(int w, int h, int format, ReadOnlySpan<byte> data, bool pma)
     {
         if (w < 1 || h < 1 || w > 8192 || h > 8192 || (long)w * h > 16777216) throw new InvalidDataException("Bad texture size");
+        int blockBytes = ((w + 3) / 4) * ((h + 3) / 4) * 16;
+        if (format == 29)
+        {
+            data = UnpackDxt5(w, h, data, blockBytes);
+            format = 12;
+        }
+        else if (format == 25)
+        {
+            if (data.Length < blockBytes ||
+                Bc7.Decompress<ColorRGBA<byte>, byte>(data[..blockBytes], w, h, out byte[] rgba) != blockBytes ||
+                rgba.Length != w * h * 4)
+                throw new InvalidDataException("Invalid BC7 texture");
+            data = rgba;
+            format = 4;
+        }
         var pixels = new byte[w * h * 4];
         void Set(int x, int y, int r, int g, int b, int a)
         {

@@ -13,4 +13,5 @@
     <Compile Include="../App/*.cs;../App/Rendering/*.cs"/>
     <Page Include="../App/LibraryWindow.xaml" Link="LibraryWindow.xaml"/>
   </ItemGroup>
+  <Import Project="../Decoders.props" />
 </Project>

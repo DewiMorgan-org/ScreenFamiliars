@@ -26,6 +26,18 @@ static class Smoke
                 foreach (var game in Game.All) missing.Folders[game.Id] = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
                 desk.Catalog = new Library(missing, false);
                 var window = new LibraryWindow(desk) { ShowActivated = false, ShowInTaskbar = false, Opacity = 0 };
+                desk.Catalog.Items.Add(new(Game.All[0], 42, "Villa", "", "Local name") { AssetName = "TestPilot" });
+                desk.Catalog.Items.Add(new(Game.All[1], 43, "Card", "", "Pilot"));
+                window.Populate();
+                window.CategoryFilter.SelectedItem = "Villa";
+                window.Query.Text = "pilot 42 local";
+                if (window.Rows.Items.Count != 1 || window.Count.Text != "1 animation") throw new Exception("Combined filters");
+                window.GameFilter.SelectedIndex = 2;
+                if (window.CategoryFilter.SelectedIndex != 0 || window.Rows.Items.Count != 0) throw new Exception("Stale category");
+                window.Query.Clear();
+                if (window.Rows.Items.Count != 1) throw new Exception("Game filter");
+                desk.Catalog.Items.Clear();
+                window.GameFilter.SelectedIndex = 0;
                 window.Populate(); window.Show();
                 var sample = new Sample();
                 window.ShowPlayer(sample, "test.json", null);

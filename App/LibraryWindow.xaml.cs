@@ -12,6 +12,8 @@ sealed class Card(Desktop desk, Entry entry) : INotifyPropertyChanged
     public Entry Entry => entry;
     public string Title => entry.Name;
     public string Subtitle => entry.Label;
+    readonly string search = $"{entry.Name} {entry.Label} {entry.AssetName} {Entry.DisplayName(entry.AssetName, entry.Category, entry.Id)}";
+    public bool Matches(string[] terms) => terms.All(term => search.Contains(term, StringComparison.OrdinalIgnoreCase));
     public string Star => desk.Options.Favorites.Contains(entry.Key) ? "★" : "";
     public string Badge => Thumb == null ? entry.Category[..1] : "";
     public BitmapSource? Thumb { get; private set; }
@@ -29,6 +31,7 @@ partial class LibraryWindow : Window
     bool updating;
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(60) };
     DateTime begin;
+    double previewTime, previewRatio;
     Pet? replace;
     internal Pet? Replace { get => replace; set { replace = value; Float.Content = value == null ? "Float on desktop" : "Replace character"; } }
     public void NoShortcut() => Mode.ToolTip = "Ctrl+Alt+H is in use. Use Hide in the tray.";
@@ -38,7 +41,8 @@ partial class LibraryWindow : Window
         desk = desktop; InitializeComponent(); Title = desk.Title;
         GameFilter.ItemsSource = new[] { "All games" }.Concat(Game.All.Select(x => x.Title));
         GameFilter.SelectedIndex = 0;
-        GameFilter.SelectionChanged += (_, _) => Filter();
+        GameFilter.SelectionChanged += (_, _) => UpdateCategories();
+        CategoryFilter.SelectionChanged += CategoryChanged;
         Query.TextChanged += (_, _) => Filter();
         Stars.Click += (_, _) => Filter();
         Reload.Click += (_, _) => desk.Refresh();
@@ -48,7 +52,7 @@ partial class LibraryWindow : Window
         Rows.SelectionChanged += (_, _) => Select();
         Rows.MouseDoubleClick += (_, _) => Launch();
         Variants.SelectionChanged += (_, _) => { if (!updating) Select(Variants.SelectedItem as string); };
-        Clips.SelectionChanged += (_, _) => begin = DateTime.UtcNow;
+        Clips.SelectionChanged += (_, _) => { begin = DateTime.UtcNow; previewTime = previewRatio = 0; };
         NativeRender.Click += async (_, _) => await ChangeRenderer();
         Float.Click += (_, _) => Launch();
         Favorite.Click += (_, _) =>
@@ -62,12 +66,17 @@ partial class LibraryWindow : Window
         IsVisibleChanged += (_, _) => { if (!IsVisible) { timer.Stop(); pending.Cancel(); preview = null; Preview.Source = null; } else { Select(); timer.Start(); } };
         timer.Tick += (_, _) =>
         {
-            if (preview == null || Clips.SelectedItem is not string clip || desk.Paused || WindowState == WindowState.Minimized) return;
+            if (preview == null || Clips.SelectedItem is not string clip || WindowState == WindowState.Minimized) return;
             try
             {
                 var dpi = VisualTreeHelper.GetDpi(Preview);
-                preview.SetDetail(Math.Min(Preview.ActualWidth / preview.W, Preview.ActualHeight / preview.H) * dpi.DpiScaleX);
-                preview.Paint(clip, ((DateTime.UtcNow - begin).TotalSeconds * desk.Options.Speed) % Math.Max(.01, preview.Animations[clip]));
+                double ratio = Player.DetailFor(Math.Min(Preview.ActualWidth / preview.W, Preview.ActualHeight / preview.H) * dpi.DpiScaleX);
+                if (desk.Paused && ratio == previewRatio) return;
+                previewRatio = ratio;
+                preview.SetDetail(ratio);
+                if (!desk.Paused)
+                    previewTime = ((DateTime.UtcNow - begin).TotalSeconds * desk.Options.Speed) % Math.Max(.01, preview.Animations[clip]);
+                preview.Paint(clip, previewTime);
                 Preview.Source = preview.Snapshot();
             }
             catch (Exception e) { Unavailable(e); }
@@ -78,16 +87,38 @@ partial class LibraryWindow : Window
         Mode.Text = desk.All ? "UNRESTRICTED   /   Local library" : "MY COLLECTION   /   Unlocked animations";
         cards = desk.Catalog.Items.Select(e => new Card(desk, e)).ToList();
         Message(desk.Catalog.Notices.Count == 0 ? "Drag to move   ·   Wheel to resize   ·   Shift + wheel for speed   ·   Right-click for controls" : string.Join("\n", desk.Catalog.Notices));
+        UpdateCategories();
+    }
+    Game? SelectedGame => GameFilter.SelectedIndex > 0 ? Game.All[GameFilter.SelectedIndex - 1] : null;
+    void CategoryChanged(object sender, SelectionChangedEventArgs e) => Filter();
+    void UpdateCategories()
+    {
+        var selected = CategoryFilter.SelectedItem as string;
+        var game = SelectedGame;
+        var choices = cards.Where(c => game == null || c.Entry.Game == game)
+            .Select(c => c.Entry.Category).Distinct().Order().Prepend("All types").ToArray();
+        CategoryFilter.SelectionChanged -= CategoryChanged;
+        CategoryFilter.ItemsSource = choices;
+        CategoryFilter.SelectedIndex = Math.Max(0, Array.IndexOf(choices, selected));
+        CategoryFilter.IsEnabled = choices.Length > 2;
+        CategoryFilter.SelectionChanged += CategoryChanged;
         Filter();
     }
     void Filter()
     {
-        var list = cards.Where(c => (GameFilter.SelectedIndex <= 0 || c.Entry.Game == Game.All[GameFilter.SelectedIndex - 1]) &&
-            (Stars.IsChecked != true || c.Star != "") && (c.Title + " " + c.Subtitle).Contains(Query.Text.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+        var game = SelectedGame;
+        var category = CategoryFilter.SelectedIndex > 0 ? CategoryFilter.SelectedItem as string : null;
+        var terms = Query.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var key = (Rows.SelectedItem as Card)?.Entry.Key;
+        bool favorites = Stars.IsChecked == true;
+        var list = cards.Where(c => (game == null || c.Entry.Game == game) &&
+            (category == null || category == c.Entry.Category) &&
+            (!favorites || c.Star != "") && c.Matches(terms)).ToList();
         Placeholder.Visibility = Query.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        Count.Text = $"{list.Count} animations";
+        Count.Text = list.Count == 1 ? "1 animation" : $"{list.Count} animations";
         Rows.ItemsSource = list;
-        Rows.SelectedIndex = list.Count > 0 ? 0 : -1;
+        Rows.SelectedItem = list.Find(c => c.Entry.Key == key) ?? list.FirstOrDefault();
+        if (Rows.SelectedItem != null) Rows.ScrollIntoView(Rows.SelectedItem);
         if (list.Count == 0) Status.Text = "No matching animations.\nTry another filter or refresh after saving.";
     }
     void OnRow(object sender, RoutedEventArgs e) => Thumbnail((FrameworkElement)sender);
@@ -120,6 +151,7 @@ partial class LibraryWindow : Window
     internal void ShowPlayer(Player scene, string model, string? clip)
     {
         preview = scene;
+        previewTime = previewRatio = 0;
         Clips.ItemsSource = scene.Animations.Keys;
         Clips.Visibility = scene.Animations.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         Clips.SelectedItem = clip != null && scene.Animations.ContainsKey(clip) ? clip : scene.DefaultClip;

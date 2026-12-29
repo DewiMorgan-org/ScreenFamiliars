@@ -17,8 +17,7 @@ sealed partial class SpineBones
     internal SpineBones(J root)
     {
         setup = root.Field("bones").Items().ToArray();
-        constraints = Constraints(root);
-        if (setup.Length is < 1 or > 1024 || constraints.Length > 64) throw new InvalidDataException("Skeleton exceeds viewer limits.");
+        if (setup.Length is < 1 or > 1024) throw new InvalidDataException("Skeleton exceeds viewer limits.");
         parent = new int[setup.Length]; local = new Matrix[setup.Length]; World = new Matrix[setup.Length];
         for (int i = 0; i < setup.Length; i++)
         {
@@ -26,6 +25,8 @@ sealed partial class SpineBones
             parent[i] = b.Str("parent") == "" ? -1 : Id(b.Str("parent"));
             indices.Add(b.Str("name"), i);
         }
+        constraints = Constraints(root);
+        if (constraints.Length > 64) throw new InvalidDataException("Too many constraints.");
     }
     internal static Matrix Basis(double x, double y, double angle, double sx, double sy, double shearX = 0, double shearY = 0)
     {
@@ -99,6 +100,8 @@ sealed partial class SpineBones
         double stretch = rescale && span > .001 ? 1 + mix * (dist / span - 1) : 1;
         if (chain.Length == 1 || first < .0001) { Turn(b, target, mix, stretch); return; }
         double bend = rule.Field("bendPositive").ValueKind == System.Text.Json.JsonValueKind.False ? -1 : 1;
+        // A reflected parent reverses the joint's bend in world space.
+        if (parent[a] >= 0 && World[parent[a]].Determinant < 0) bend = -bend;
         double offset = Acos(Clamp((first * first + dist * dist - last * last) / (2 * first * dist), -1, 1));
         Vector link = Origin(b) - Origin(a);
         double jointBias = Atan2(link.Y, link.X) - Atan2(World[a].M12, World[a].M11);

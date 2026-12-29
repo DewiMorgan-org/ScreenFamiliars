@@ -7,6 +7,9 @@ abstract class Player
     public abstract int H { get; }
     public virtual int PixelWidth => W;
     public virtual int PixelHeight => H;
+    // Round up to avoid stretching the frame between zoom steps. At most
+    // 4032 pixels along the long edge, even at extreme display scaling.
+    internal static double DetailFor(double ratio) => Math.Clamp(Math.Ceiling(ratio * 4) / 4, 1, 8);
     public virtual void SetDetail(double ratio) { }
     public abstract byte[] Frame { get; }
     public abstract Dictionary<string, double> Animations { get; }
@@ -24,6 +27,9 @@ sealed class JsonPlayer(SpineScene scene) : Player
 {
     public override int W => scene.Width;
     public override int H => scene.Height;
+    public override int PixelWidth => scene.PixelWidth;
+    public override int PixelHeight => scene.PixelHeight;
+    public override void SetDetail(double ratio) => scene.SetDetail(DetailFor(ratio));
     public override byte[] Frame => scene.Pixels;
     public override Dictionary<string, double> Animations { get; } = scene.Clips.ToDictionary(x => x.Key, x => x.Value.Duration);
     public override string Details => scene.Info;

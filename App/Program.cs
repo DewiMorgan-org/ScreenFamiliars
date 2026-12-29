@@ -15,6 +15,7 @@ static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        if (args is ["--check-runtime"]) return 0;
         bool all = args.Contains("--unrestricted");
         string channel = "ScreenFamiliars.2." + WindowsIdentity.GetCurrent().User!.Value + "." + Process.GetCurrentProcess().SessionId;
         int id = 0; int pos = Array.IndexOf(args, "--villa");

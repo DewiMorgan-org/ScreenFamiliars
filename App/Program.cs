@@ -94,6 +94,7 @@ sealed class Desktop
         void Add(string label, Action click) => menu.Items.Add(label, null, (_, _) => click());
         Add("Open library", () => Browse()); Add("Control bar", ToggleBar); Add("Pause / Play all", () => Paused = !Paused);
         Add("Hide / Show all", ToggleHide); Add("Recover all pets", Recover);
+        Add("Check for updates", CheckUpdates);
         Add("Settings", () => { if (Catalog != null) browser.Preferences(); }); Add("Exit", Exit);
         System.Drawing.Icon? trayIcon = null;
         if (Environment.ProcessPath is string exe)
@@ -162,6 +163,40 @@ sealed class Desktop
         if (entry == null) { Browse(); browser.Message("This animation is unavailable in the local save. Save the game and refresh."); return; }
         if (!await Add(entry, Options.Remembered.GetValueOrDefault(entry.Key))) Browse();
     }
+    bool checkingUpdates;
+    internal async void CheckUpdates()
+    {
+        if (checkingUpdates || Closing) return;
+        checkingUpdates = true;
+        try
+        {
+            var assembly = typeof(Desktop).Assembly;
+            string current = ((System.Reflection.AssemblyInformationalVersionAttribute)
+                Attribute.GetCustomAttribute(assembly, typeof(System.Reflection.AssemblyInformationalVersionAttribute))!)
+                .InformationalVersion.Split('+')[0];
+            var root = Path.Combine(Settings.Home, "Updates");
+            var path = await Task.Run(() => DesktopUpdates.ReleaseClient.Download(
+                DesktopUpdates.ReleaseVersion.Viewer, current, root, DesktopUpdates.ReleaseClient.PublicFile,
+                DesktopUpdates.ReleaseVersion.ViewerExe));
+            if (Closing) return;
+            if (path == null)
+            {
+                MessageBox.Show($"ScreenFamiliars {current} is up to date.", "ScreenFamiliars");
+                return;
+            }
+            var folder = Path.GetDirectoryName(path)!;
+            MessageBox.Show($"Downloaded and verified {Path.GetFileName(folder)}.\n\n{path}\n\nExit from the tray before replacing your copy. The download folder will open now.",
+                "ScreenFamiliars update");
+            Process.Start(new ProcessStartInfo(folder) { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            if (!Closing) MessageBox.Show("Could not check or download updates.\n" + ex.GetBaseException().Message,
+                "ScreenFamiliars", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally { checkingUpdates = false; }
+    }
+
     public void ChooseRenderer(Entry entry, string model, bool native)
     {
         Options.RenderChoices[entry.Key + "/" + model] = native;

@@ -17,7 +17,9 @@ Use the tray icon to reopen the library, recover click-through or lost pets, or 
 
 When using Villa Tools, open a Villa animation in its Gallery, then refresh the viewer to use the localized Gallery names. The mod stores visible model IDs and labels in the viewer's local `villa-names.tsv` cache. This file supplies titles only. Without it, names come from the asset manifest and can differ from the game.
 
-The viewer reads installed bundles and local save metadata. It writes preferences and layout identifiers under %LOCALAPPDATA%\ScreenFamiliars. It does not write to the games, export artwork or connect to a server. Binary models depend on an exact recognized local Spine runtime. A game update may require a viewer update. Use only your own trusted installations. Some texture formats, effects and multi-character portraits are unsupported. This is a separate renderer and does not reproduce every in-game effect.
+Choose **Check for updates** from the tray or Settings to contact GitHub. A preview can update to newer previews or a stable release. Stable builds stay on the stable channel. The viewer verifies the download against GitHub’s SHA-256 digest and opens the folder under `%LOCALAPPDATA%\ScreenFamiliars\Updates`. Exit from the tray before replacing your executable. Downloads never run automatically.
+
+The viewer reads installed bundles and local save metadata. It writes preferences and layout identifiers under %LOCALAPPDATA%\ScreenFamiliars. It does not write to the games or export artwork. Normal playback is offline. Binary models depend on an exact recognized local Spine runtime. A game update may require a viewer update. Use only your own trusted installations. Some texture formats, effects and multi-character portraits are unsupported. This is a separate renderer and does not reproduce every in-game effect.
 
 - `--villa 1234` requests one Villa model by numeric ID. A running instance receives the request and updates the library filter for this launch.
 - `--startup` restores a saved layout without opening the browser when restoration succeeds.
@@ -44,7 +46,7 @@ dotnet run --project Smoke -c Release
 pwsh -File Build-Preview.ps1
 ```
 
-The packaging script checks startup with a working runtime and two incomplete installations without opening the browser. Find the finished executable under `artifacts/preview5`. The launcher adapts the author's CC0 PaperFox startup code.
+The packaging script checks startup with a working runtime and two incomplete installations without opening the browser. Find the finished executable under `artifacts/preview6`. The launcher adapts the author's CC0 PaperFox startup code.
 
 For a read-only numerical rendering check on a machine with the games installed, run `dotnet run --project Tests -c Release -- --local --all`. This examines installed bundles including locked models, reports counts and unsupported entries, and saves no frames. Omit --all for a sample.
 

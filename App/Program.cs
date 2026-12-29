@@ -16,7 +16,7 @@ static class Program
     static int Main(string[] args)
     {
         bool all = args.Contains("--unrestricted");
-        string channel = "ScreenFamiliars.1." + WindowsIdentity.GetCurrent().User!.Value + "." + Process.GetCurrentProcess().SessionId + (all ? ".test" : "");
+        string channel = "ScreenFamiliars.2." + WindowsIdentity.GetCurrent().User!.Value + "." + Process.GetCurrentProcess().SessionId;
         int id = 0; int pos = Array.IndexOf(args, "--villa");
         if (pos >= 0 && (pos + 1 >= args.Length || !int.TryParse(args[pos + 1], out id) || id <= 0)) return 2;
         using var gate = new Mutex(true, channel, out bool owner);
@@ -25,7 +25,7 @@ static class Program
             try
             {
                 using var client = new NamedPipeClientStream(".", channel, PipeDirection.Out, PipeOptions.CurrentUserOnly);
-                client.Connect(3500); client.Write(BitConverter.GetBytes(id)); return 0;
+                client.Connect(15000); client.Write(BitConverter.GetBytes(id)); client.WriteByte(all ? (byte)1 : (byte)0); return 0;
             }
             catch (IOException) { return 1; }
             catch (TimeoutException) { return 1; }
@@ -52,10 +52,11 @@ static class Program
             {
                 using var pipe = new NamedPipeServerStream(name, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 await pipe.WaitForConnectionAsync();
-                byte[] request = new byte[4]; using var deadline = new CancellationTokenSource(3000);
+                byte[] request = new byte[5]; using var deadline = new CancellationTokenSource(3000);
                 await pipe.ReadExactlyAsync(request, deadline.Token);
                 int id = BitConverter.ToInt32(request);
-                if (id > 0) { host.Refresh(); await host.FloatVilla(id); } else host.Browse();
+                host.SwitchLibrary(request[4] == 1);
+                if (id > 0) await host.FloatVilla(id); else host.Browse();
             }
             catch (OperationCanceledException) { }
             catch (IOException) { await Task.Delay(250); }
@@ -65,7 +66,7 @@ static class Program
 
 sealed class Desktop
 {
-    public readonly bool All;
+    public bool All { get; private set; }
     public readonly Settings Options;
     public readonly List<Pet> Pets = [];
     public Library Catalog = null!;
@@ -74,14 +75,19 @@ sealed class Desktop
     readonly DispatcherTimer watch = new() { Interval = TimeSpan.FromMilliseconds(400) };
     readonly HwndSource hotkeys;
     readonly SemaphoreSlim decode = new(1, 1);
-    public bool Paused, Hidden, Closing;
+    public bool Paused { get => Options.Paused; set { Options.Paused = value; Changed(); } }
+    public bool Hidden, Closing;
+    bool ready, restoring;
+    readonly DispatcherTimer autosave = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    readonly List<Placement> unavailable = [];
     bool full;
     Window? bar;
     DateTime rotate = DateTime.UtcNow;
     public string Title => All ? "ScreenFamiliars · Unrestricted" : "ScreenFamiliars";
     public Desktop(bool all)
     {
-        All = all; Options = Settings.Read(all);
+        All = all; Options = Settings.Read();
+        autosave.Tick += (_, _) => Save();
         browser = new(this);
         var menu = new Forms.ContextMenuStrip();
         void Add(string label, Action click) => menu.Items.Add(label, null, (_, _) => click());
@@ -97,8 +103,14 @@ sealed class Desktop
             return IntPtr.Zero;
         });
         if (!Native.RegisterHotKey(hotkeys.Handle, 1, 0x4003, 0x48)) browser.NoShortcut();
+        int desktopTicks = 0;
         watch.Tick += (_, _) =>
         {
+            if (++desktopTicks == 5)
+            {
+                desktopTicks = 0;
+                foreach (var pet in Pets) pet.CheckDesktop();
+            }
             bool state = Options.HideFullscreen && Native.Fullscreen();
             if (full != state) { full = state; ApplyVisibility(); }
             if (Options.RotateMinutes > 0 && (DateTime.UtcNow - rotate).TotalMinutes >= Options.RotateMinutes && !Paused && !full && !Hidden && Pets.Count > 0)
@@ -114,15 +126,21 @@ sealed class Desktop
     {
         Catalog = await Task.Run(() => new Library(Options, All));
         browser.Populate();
-        if (id > 0) await FloatVilla(id);
-        else if (Options.Restore && Options.Last.Count > 0) await Restore(Options.Last.ToList());
+        if (Options.Restore && Options.Last.Count > 0) await Restore(Options.Last.ToList());
+        ready = true;
+        if (id > 0 && !Pets.Any(p => p.Entry.Key == $"HornyVilla/Villa/{id}")) await FloatVilla(id);
         if (Options.ControlBar && bar == null) ToggleBar();
         if (Pets.Count == 0 || (!startup && id == 0)) Browse();
+    }
+    public void SwitchLibrary(bool all)
+    {
+        All = all;
+        tray.Text = browser.Title = Title;
+        Refresh();
     }
     public void Refresh()
     {
         Catalog = new Library(Options, All);
-        foreach (var p in Pets.ToArray()) if (!Catalog.Items.Any(e => e.Key == p.Entry.Key)) p.Close();
         browser.Populate();
     }
     public void Browse(Pet? replace = null)
@@ -135,9 +153,9 @@ sealed class Desktop
     {
         var entry = Catalog.Items.FirstOrDefault(x => x.Game.Id == "HornyVilla" && x.Category == "Villa" && x.Id == id);
         if (entry == null) { Browse(); browser.Message("This animation is unavailable in the local save. Save the game and refresh."); return; }
-        if (!await Add(entry)) Browse();
+        if (!await Add(entry, Options.Remembered.GetValueOrDefault(entry.Key))) Browse();
     }
-    public async Task<(Player Scene, string Model, string[] Names)> Load(Entry entry, string? model = null, CancellationToken cancel = default, string? clip = null)
+    public async Task<(Player Scene, string Model, string[] Names)> Load(Entry entry, string? model = null, CancellationToken cancel = default, string? clip = null, double time = 0)
     {
         await decode.WaitAsync(cancel);
         try
@@ -146,12 +164,12 @@ sealed class Desktop
             {
                 cancel.ThrowIfCancellationRequested();
                 var bundle = new Bundle(entry.FileName); var names = bundle.Models;
-                if (!All && names.Length > 1 && entry.Category == "Portrait")
+                if (!All && names.Length > 1 && entry.Category == "Portrait" && model == null)
                     throw new InvalidDataException("Multiple portraits share this file. Their individual unlocks could not be confirmed.");
                 string chosen = model ?? names.FirstOrDefault() ?? throw new InvalidDataException("No supported animation in this bundle.");
                 if (!names.Contains(chosen)) throw new InvalidDataException("This model has changed.");
                 var scene = bundle.Load(chosen);
-                scene.Paint(clip != null && scene.Animations.ContainsKey(clip) ? clip : scene.DefaultClip, 0);
+                scene.Paint(clip != null && scene.Animations.ContainsKey(clip) ? clip : scene.DefaultClip, time);
                 return (scene, chosen, names);
             }, cancel);
         }
@@ -161,12 +179,12 @@ sealed class Desktop
     {
         try
         {
-            var data = await Load(entry, saved?.Model, clip: saved?.Clip);
-            if (Closing || !Catalog.Items.Contains(entry)) return false;
+            var data = await Load(entry, saved?.Model, clip: saved?.Clip, time: saved?.Playhead ?? 0);
+            if (Closing || (!restoring && !Catalog.Items.Contains(entry) && !Pets.Any(p => p.Entry == entry))) return false;
             var pet = new Pet(this, entry, data.Scene, data.Model, saved);
             if (replace != null && Pets.Contains(replace)) { pet.Left = replace.Left; pet.Top = replace.Top; }
-            Pets.Add(pet); pet.Show(); pet.Snap(false); ApplyVisibility();
-            replace?.Close(); return true;
+            Pets.Add(pet); pet.Show(); pet.Snap(false); pet.RestoreDesktop(saved?.DesktopId ?? Guid.Empty); ApplyVisibility();
+            replace?.Close(); Changed(); return true;
         }
         catch (Exception ex) { browser.Message("Could not open " + entry.Label + ". " + ex.GetBaseException().Message); return false; }
     }
@@ -178,17 +196,38 @@ sealed class Desktop
     public List<Placement> Layout() => Pets.Select(x => x.Position()).ToList();
     public async Task Restore(List<Placement> saved)
     {
-        var old = Pets.ToArray(); bool success = false;
-        foreach (var pos in saved)
+        if (restoring) return;
+        restoring = true;
+        var old = Pets.ToArray();
+        var missing = new List<Placement>();
+        try
         {
-            var entry = Catalog.Items.FirstOrDefault(x => x.Key == pos.Key);
-            if (entry != null) success |= await Add(entry, pos);
+            // Resolve previously saved keys separately. Never expose other entries
+            // from this lookup in search, random rotation or the library.
+            Library? installed = null;
+            foreach (var pos in saved)
+            {
+                var entry = Catalog.SavedEntry(pos.Key);
+                if (entry == null && !All)
+                {
+                    installed ??= await Task.Run(() => new Library(Options, true));
+                    entry = installed.SavedEntry(pos.Key);
+                }
+                if (entry == null || !await Add(entry, pos)) missing.Add(pos);
+            }
+            if (missing.Count < saved.Count || old.Length == 0)
+            {
+                foreach (var p in old) p.Close();
+                unavailable.Clear(); unavailable.AddRange(missing);
+            }
+            if (missing.Count > 0) browser.Message($"{missing.Count} saved pets could not be loaded. Check the installed games.");
         }
-        if (success) foreach (var p in old) p.Close();
+        finally { restoring = false; Changed(); }
     }
     void Recover()
     {
         Hidden = false; foreach (var pet in Pets) { pet.Recover(); }
+        Changed();
         ApplyVisibility();
     }
     public void ToggleHide()
@@ -207,12 +246,29 @@ sealed class Desktop
         if (bar != null) { bar.Close(); return; }
         bar = Tools.Bar(this); Options.ControlBar = true;
         bar.Closed += (_, _) => { bar = null; if (!Closing) { Options.ControlBar = false; Save(); } };
-        bar.Show(); ApplyVisibility();
+        bar.Show(); ApplyVisibility(); Changed();
+    }
+    public void Changed()
+    {
+        if (!ready || restoring || Closing) return;
+        autosave.Stop(); autosave.Start();
+    }
+    public void Remember(Placement placement)
+    {
+        if (Options.SaveLayout) Options.Remembered[placement.Key] = placement;
     }
     public void Save()
     {
-        if (Options.SaveLayout) Options.Last = Layout(); else Options.Last.Clear();
-        try { Options.Write(All); } catch (Exception ex) { browser.Message("Could not save settings. " + ex.Message); }
+        autosave.Stop();
+        if (!ready || restoring) return;
+        if (Options.SaveLayout)
+        {
+            Options.Last = Layout();
+            foreach (var placement in Options.Last) Remember(placement);
+            Options.Last.AddRange(unavailable);
+        }
+        else { Options.Last.Clear(); Options.Remembered.Clear(); }
+        try { Options.Write(); } catch (Exception ex) { browser.Message("Could not save settings. " + ex.Message); }
     }
     public void Exit()
     {

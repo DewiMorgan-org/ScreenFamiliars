@@ -18,6 +18,29 @@ if (!args.Contains("--local"))
         if (names.Count != 1 || names[42] != "Display name") throw new Exception("Local labels");
     }
     finally { File.Delete(labels); }
+    string settings = Directory.CreateTempSubdirectory("screenfamiliars-").FullName;
+    try
+    {
+        var item = new Placement("test", "model", "clip", -300, 112, 1.7, .65,
+            Flip: true, Locked: true, Through: true, Top: false, Paused: true, DesktopId: Guid.NewGuid(), Playhead: .91);
+        var original = new Settings { Last = [item], Scale = 1.1, Speed = 1.3, Paused = true };
+        File.WriteAllText(Path.Combine(settings, "testing.json"), System.Text.Json.JsonSerializer.Serialize(original));
+        File.WriteAllText(Path.Combine(settings, "settings.json"), "{}");
+        var migrated = Settings.Read(settings);
+        if (migrated.Last.Single() != item) throw new Exception("Layout migration");
+        migrated.Remembered[item.Key] = item;
+        migrated.Groups["test"] = [item, item with { X = 12 }];
+        migrated.Write(settings);
+        var saved = Settings.Read(settings);
+        if (saved.Last.Single() != item || saved.Remembered["test"] != item || saved.Speed != 1.3 ||
+            saved.Groups["test"][1].X != 12 || saved.Scale != 1.1 || !saved.Paused) throw new Exception("Layout round trip");
+    }
+    finally
+    {
+        foreach (string file in new[] { "testing.json", "settings.json", "desktop.json" }) File.Delete(Path.Combine(settings, file));
+        Directory.Delete(settings);
+    }
+    Console.WriteLine("Passed layout migration, per-pet state and named layout round trip.");
     Console.WriteLine("Passed texture and missing-game checks."); return;
 }
 foreach (var d in Steam.Libraries()) Console.WriteLine("Detected Steam library.");
@@ -43,6 +66,16 @@ foreach (var game in Game.All)
             {
                 var scene = reader.Load(model);
                 var clip = scene.Animations.OrderByDescending(c => c.Value).First();
+                if (entry.Game.Id == "HornyVilla" && entry.Category == "Villa"
+                    && entry.Id is 1021 or 12602 or 1026 or 1031 or 1043 or 1113 or 1007 or 1077 or 1086 or 1107 or 11407)
+                {
+                    if (scene is not InstalledPlayer) throw new Exception("Unexpected pose fallback");
+                    scene.SetDetail(2);
+                    scene.Paint(clip.Key, 0);
+                    if (scene.PixelWidth != 2 * scene.W || scene.Frame.Length != 16 * scene.W * scene.H || !scene.HasInk())
+                        throw new Exception("Enlarged frame regression");
+                    scene.SetDetail(1);
+                }
                 var hashes = new HashSet<int>();
                 for (int k = 0; k < (args.Contains("--all") ? 2 : 6); k++)
                 {

@@ -15,7 +15,7 @@ sealed class TextureMesh(int width, int height)
     internal readonly byte[] Pixels = new byte[width * height * 4];
     WriteableBitmap? bitmap;
     long budget;
-    internal void Begin() { Array.Clear(Pixels); budget = 32_000_000; }
+    internal void Begin() { Array.Clear(Pixels); budget = 32_000_000L * Math.Clamp((Max(width, height) + 503) / 504, 1, 2); }
     internal BitmapSource Finish()
     {
         bitmap ??= new(width, height, 96, 96, PixelFormats.Pbgra32, null);

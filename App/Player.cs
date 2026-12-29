@@ -5,6 +5,9 @@ abstract class Player
 {
     public abstract int W { get; }
     public abstract int H { get; }
+    public virtual int PixelWidth => W;
+    public virtual int PixelHeight => H;
+    public virtual void SetDetail(double ratio) { }
     public abstract byte[] Frame { get; }
     public abstract Dictionary<string, double> Animations { get; }
     public abstract string Details { get; }
@@ -13,7 +16,7 @@ abstract class Player
     public string DefaultClip => Animations.Keys.FirstOrDefault(k => k.Contains("idle", StringComparison.OrdinalIgnoreCase)) ?? Animations.Keys.First();
     public BitmapSource Snapshot()
     {
-        var source = BitmapSource.Create(W, H, 96, 96, System.Windows.Media.PixelFormats.Pbgra32, null, Frame, 4 * W);
+        var source = BitmapSource.Create(PixelWidth, PixelHeight, 96, 96, System.Windows.Media.PixelFormats.Pbgra32, null, Frame, 4 * PixelWidth);
         source.Freeze(); return source;
     }
 }

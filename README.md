@@ -19,9 +19,17 @@ When using Villa Tools, open a Villa animation in its Gallery, then refresh the 
 
 The viewer reads installed bundles and local save metadata. It writes preferences and layout identifiers under %LOCALAPPDATA%\ScreenFamiliars. It does not write to the games, export artwork or connect to a server. Binary models depend on an exact recognized local Spine runtime. A game update may require a viewer update. Use only your own trusted installations. Some texture formats, effects and multi-character portraits are unsupported. This is a separate renderer and does not reproduce every in-game effect.
 
-- `--villa 1234` requests one Villa model by numeric ID. A running instance in the same mode receives the request.
+- `--villa 1234` requests one Villa model by numeric ID. A running instance receives the request and updates the library filter for this launch.
 - `--startup` restores a saved layout without opening the browser when restoration succeeds.
-- `--unrestricted` is an explicit local testing mode that lists installed models without save filtering. It can reveal unreleased content. It has separate preferences and is not an access control boundary.
+- `--unrestricted` is an explicit local testing mode that lists installed models without save filtering. It can reveal unreleased content. It is not an access control boundary.
+
+### Saved pets
+
+Both launch modes share one desktop. Saved pets can reappear on a normal launch even if you first selected them in testing mode. The normal library remains filtered. Close a pet to remove it from the active layout, or turn off automatic restoration in Settings. Animation selectors appear only when there are multiple clips.
+
+Changes to the layout are saved automatically to `%LOCALAPPDATA%\ScreenFamiliars\desktop.json`. The viewer imports the previous settings files on first use and leaves them in place. Positions, size, playback rate, model, clip, playback position, mirror, pause, always-on-top, lock and click-through state are stored for each instance. Windows virtual desktop placement is restored when the shell supports it and the desktop still exists. Use **Recover all pets** from the tray if a monitor or desktop goes away.
+
+Where available, the viewer uses the recognized installed runtime to pose JSON and binary models. Larger windows can render up to twice the original viewer resolution per axis. Actual detail depends on the game's texture sheets.
 
 ## Build and check
 

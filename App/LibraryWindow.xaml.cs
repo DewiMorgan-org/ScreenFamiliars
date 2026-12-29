@@ -36,7 +36,6 @@ partial class LibraryWindow : Window
     internal LibraryWindow(Desktop desktop)
     {
         desk = desktop; InitializeComponent(); Title = desk.Title;
-        Mode.Text = desk.All ? "UNRESTRICTED   /   Local library" : "MY COLLECTION   /   Unlocked animations";
         GameFilter.ItemsSource = new[] { "All games" }.Concat(Game.All.Select(x => x.Title));
         GameFilter.SelectedIndex = 0;
         GameFilter.SelectionChanged += (_, _) => Filter();
@@ -65,7 +64,9 @@ partial class LibraryWindow : Window
             if (preview == null || Clips.SelectedItem is not string clip || desk.Paused || WindowState == WindowState.Minimized) return;
             try
             {
-                preview.Paint(clip, ((DateTime.UtcNow - begin).TotalSeconds * desk.Options.Speed) % preview.Animations[clip]);
+                var dpi = VisualTreeHelper.GetDpi(Preview);
+                preview.SetDetail(Math.Min(Preview.ActualWidth / preview.W, Preview.ActualHeight / preview.H) * dpi.DpiScaleX);
+                preview.Paint(clip, ((DateTime.UtcNow - begin).TotalSeconds * desk.Options.Speed) % Math.Max(.01, preview.Animations[clip]));
                 Preview.Source = preview.Snapshot();
             }
             catch (Exception e) { Unavailable(e); }
@@ -73,6 +74,7 @@ partial class LibraryWindow : Window
     }
     public void Populate()
     {
+        Mode.Text = desk.All ? "UNRESTRICTED   /   Local library" : "MY COLLECTION   /   Unlocked animations";
         cards = desk.Catalog.Items.Select(e => new Card(desk, e)).ToList();
         Message(desk.Catalog.Notices.Count == 0 ? "Drag to move   ·   Wheel to resize   ·   Shift + wheel for speed   ·   Right-click for controls" : string.Join("\n", desk.Catalog.Notices));
         Filter();
@@ -117,7 +119,8 @@ partial class LibraryWindow : Window
     {
         pending.Cancel(); pending.Dispose(); pending = new(); var token = pending.Token;
         Float.IsEnabled = false; preview = null; Preview.Source = null; Caption.Text = ""; Status.Text = "";
-        updating = true; Clips.ItemsSource = null; Variants.ItemsSource = null; Variants.Visibility = Visibility.Collapsed; updating = false;
+        updating = true; Clips.ItemsSource = null; Variants.ItemsSource = null;
+        Clips.Visibility = Variants.Visibility = Visibility.Collapsed; updating = false;
         Favorite.IsEnabled = Rows.SelectedItem is Card;
         if (Rows.SelectedItem is not Card c || !IsVisible) return;
         Status.Text = "Loading animation…"; Caption.Text = c.Title; Favorite.Content = c.Star == "" ? "☆" : "★";
@@ -128,7 +131,10 @@ partial class LibraryWindow : Window
             updating = true;
             preview = data.Scene; Variants.ItemsSource = data.Names; Variants.SelectedItem = data.Model;
             Variants.Visibility = data.Names.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
-            Clips.ItemsSource = preview.Animations.Keys; Clips.SelectedItem = preview.DefaultClip;
+            Clips.ItemsSource = preview.Animations.Keys;
+            Clips.Visibility = preview.Animations.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+            var prior = desk.Options.Remembered.GetValueOrDefault(c.Entry.Key);
+            Clips.SelectedItem = prior?.Model == data.Model && preview.Animations.ContainsKey(prior.Clip) ? prior.Clip : preview.DefaultClip;
             Caption.ToolTip = preview.Details; Status.Text = ""; Preview.Source = preview.Snapshot();
             Float.IsEnabled = true;
         }
@@ -140,8 +146,14 @@ partial class LibraryWindow : Window
         if (!Float.IsEnabled || Rows.SelectedItem is not Card c || Variants.SelectedItem is not string name || Clips.SelectedItem is not string clip) return;
         Float.IsEnabled = false;
         var a = SystemParameters.WorkArea;
-        var where = replace?.Position() ?? new Placement(c.Entry.Key, name, clip, a.Right - 360 - 38 * (desk.Pets.Count % 6), a.Bottom - 350, .65, 1);
-        if (await desk.Add(c.Entry, where with { Key = c.Entry.Key, Model = name, Clip = clip, Through = false }, replace)) { Hide(); Replace = null; desk.Save(); }
+        var where = replace?.Position() ?? desk.Options.Remembered.GetValueOrDefault(c.Entry.Key)
+            ?? new Placement(c.Entry.Key, name, clip, a.Right - 360 - 38 * (desk.Pets.Count % 6), a.Bottom - 350, .65, 1);
+        var placement = where with
+        {
+            Key = c.Entry.Key, Model = name, Clip = clip,
+            Playhead = where.Model == name && where.Clip == clip ? where.Playhead : 0
+        };
+        if (await desk.Add(c.Entry, placement, replace)) { Hide(); Replace = null; desk.Save(); }
         else Float.IsEnabled = preview != null;
     }
     public void Preferences() { if (!IsVisible) desk.Browse(); Tools.SettingsDialog(desk, this); }

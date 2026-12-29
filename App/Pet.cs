@@ -15,7 +15,7 @@ static class Native
     [StructLayout(LayoutKind.Sequential)] struct RectI { public int L, T, R, B; }
     [DllImport("user32")] internal static extern bool RegisterHotKey(IntPtr w, int id, uint mods, uint key);
     [DllImport("user32")] internal static extern bool UnregisterHotKey(IntPtr w, int id);
-    [DllImport("user32")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32")] internal static extern IntPtr GetForegroundWindow();
     [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr window, out int pid);
     [DllImport("user32")] static extern bool GetWindowRect(IntPtr w, out RectI rect);
     [DllImport("user32")] static extern int GetWindowLongW(IntPtr w, int index);
@@ -40,10 +40,18 @@ static class Native
 sealed class Pet : Window
 {
     readonly Desktop desk;
+    // Windows excludes NOACTIVATE overlays from IVirtualDesktopManager. Give
+    // each pet its own non-interactive owner so it can move independently.
+    readonly Window anchor = new()
+    {
+        Width = 1, Height = 1, ShowInTaskbar = false, ShowActivated = false,
+        Opacity = 0, Focusable = false, WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize
+    };
+    IntPtr AnchorHandle => new WindowInteropHelper(anchor).Handle;
     readonly Player player;
     readonly string model;
     readonly Image image = new() { Stretch = Stretch.Fill, RenderTransformOrigin = new Point(.5, .5) };
-    readonly WriteableBitmap bitmap;
+    WriteableBitmap bitmap;
     readonly DispatcherTimer timer = new(DispatcherPriority.Background);
     string clip;
     double speed = 1, scale = .65, time;
@@ -62,18 +70,21 @@ sealed class Pet : Window
         {
             scale = Math.Clamp(saved.Scale, .15, 3); speed = Math.Clamp(saved.Speed, .1, 4);
             locked = saved.Locked; through = saved.Through; flip = saved.Flip; paused = saved.Paused;
+            time = saved.Playhead;
         }
         Left = saved?.X ?? SystemParameters.WorkArea.Right - 360 - (desk.Pets.Count % 5) * 65;
         Top = saved?.Y ?? SystemParameters.WorkArea.Bottom - 360;
         bitmap = new(scene.W, scene.H, 96, 96, PixelFormats.Pbgra32, null);
         image.Source = bitmap; Content = image; Display(); ResizePet(false);
+        anchor.Show();
+        Owner = anchor;
         SourceInitialized += (_, _) => Native.Passive(Handle, through);
         MouseLeftButtonDown += (_, e) =>
         {
             if (!Over(e.GetPosition(image))) return;
             e.Handled = true;
-            if (e.ClickCount == 2) { paused = !paused; return; }
-            if (!locked && e.LeftButton == MouseButtonState.Pressed) { DragMove(); Snap(true); }
+            if (e.ClickCount == 2) { paused = !paused; desk.Changed(); return; }
+            if (!locked && e.LeftButton == MouseButtonState.Pressed) { DragMove(); Snap(true); desk.Changed(); }
         };
         MouseWheel += (_, e) =>
         {
@@ -81,24 +92,45 @@ sealed class Pet : Window
             double factor = e.Delta > 0 ? 1.1 : 1 / 1.1;
             if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) speed = Math.Clamp(speed * factor, .1, 4);
             else { scale = Math.Clamp(scale * factor, .15, 3); ResizePet(true); }
+            desk.Changed();
             e.Handled = true;
         };
         MouseRightButtonUp += (_, e) => { if (Over(e.GetPosition(image))) { Menu(); e.Handled = true; } };
         timer.Tick += (_, _) => Tick();
         timer.Interval = TimeSpan.FromMilliseconds(33); timer.Start();
-        Closed += (_, _) => { closed = true; timer.Stop(); desk.Pets.Remove(this); };
+        Closing += (_, _) => { if (!desk.Closing) desk.Remember(Position()); };
+        Closed += (_, _) => { closed = true; timer.Stop(); desk.Pets.Remove(this); desk.Changed(); if (!desk.Closing) anchor.Close(); };
     }
     bool Over(Point pos)
     {
-        int x = (int)(pos.X * player.W / ActualWidth), y = (int)(pos.Y * player.H / ActualHeight);
-        if (through || x < 0 || y < 0 || x >= player.W || y >= player.H) return false;
+        int x = (int)(pos.X * bitmap.PixelWidth / ActualWidth), y = (int)(pos.Y * bitmap.PixelHeight / ActualHeight);
+        if (through || x < 0 || y < 0 || x >= bitmap.PixelWidth || y >= bitmap.PixelHeight) return false;
         // Read the displayed frame. The next one may already be rendering.
         byte[] pixel = new byte[4];
         bitmap.CopyPixels(new Int32Rect(x, y, 1, 1), pixel, 4, 0);
         return pixel[3] > 8;
     }
-    public Placement Position() => new(Entry.Key, model, clip, Left, Top, scale, speed, flip, locked, through, Topmost, paused);
-    public void Recover() { through = false; locked = false; Native.Passive(Handle, false); Left = 60 + desk.Pets.IndexOf(this) * 32; Top = 80; Snap(false); }
+    public Placement Position() => new(Entry.Key, model, clip, Left, Top, scale, speed, flip, locked, through,
+        Topmost, paused, VirtualDesktops.Read(AnchorHandle), time);
+    Guid observedDesktop;
+    public void RestoreDesktop(Guid id)
+    {
+        VirtualDesktops.Move(AnchorHandle, id);
+        observedDesktop = VirtualDesktops.Read(AnchorHandle);
+    }
+    public void CheckDesktop()
+    {
+        Guid current = VirtualDesktops.Read(AnchorHandle);
+        if (current == Guid.Empty || current == observedDesktop) return;
+        observedDesktop = current;
+        desk.Changed();
+    }
+    public void Recover()
+    {
+        RestoreDesktop(VirtualDesktops.Read(Native.GetForegroundWindow()));
+        through = false; locked = false; Native.Passive(Handle, false);
+        Left = 60 + desk.Pets.IndexOf(this) * 32; Top = 80; Snap(false);
+    }
     public void Snap(bool magnet)
     {
         var actual = PresentationSource.FromVisual(this); if (actual == null) return;
@@ -122,19 +154,34 @@ sealed class Pet : Window
         image.RenderTransform = new ScaleTransform(flip ? -1 : 1, 1);
         if (center) Snap(false);
     }
-    void Display() => bitmap.WritePixels(new(0, 0, player.W, player.H), player.Frame, player.W * 4, 0);
+    void Display()
+    {
+        if (bitmap.PixelWidth != player.PixelWidth || bitmap.PixelHeight != player.PixelHeight)
+        {
+            bitmap = new(player.PixelWidth, player.PixelHeight, 96, 96, PixelFormats.Pbgra32, null);
+            image.Source = bitmap;
+        }
+        bitmap.WritePixels(new(0, 0, player.PixelWidth, player.PixelHeight), player.Frame, player.PixelWidth * 4, 0);
+    }
+    double lastRatio = 1;
     async void Tick()
     {
         long now = Stopwatch.GetTimestamp(); double dt = last == 0 ? 0 : Stopwatch.GetElapsedTime(last, now).TotalSeconds; last = now;
-        if (desk.Paused || paused || !IsVisible) return;
-        time = (time + dt * speed * desk.Options.Speed) % Math.Max(.01, player.Animations[clip]);
+        if (!IsVisible) return;
+        double ratio = Width / player.W * VisualTreeHelper.GetDpi(this).DpiScaleX;
+        if (desk.Paused || paused)
+        {
+            if (Math.Abs(lastRatio - ratio) < .001) return;
+        }
+        else time = (time + dt * speed * desk.Options.Speed) % Math.Max(.01, player.Animations[clip]);
         if (busy) return;
         busy = true;
         try
         {
             string next = clip; double frame = time;
             timer.Interval = TimeSpan.FromMilliseconds(Math.Clamp(30 + desk.Pets.Count * 4, 34, 100));
-            await Task.Run(() => player.Paint(next, frame));
+            lastRatio = ratio;
+            await Task.Run(() => { player.SetDetail(ratio); player.Paint(next, frame); });
             if (!closed) Display();
         }
         catch (Exception) { paused = true; }
@@ -146,12 +193,15 @@ sealed class Pet : Window
         MenuItem Item(string name, Action click, bool check = false, ItemsControl? parent = null)
         {
             var item = new MenuItem { Header = new TextBlock { Text = name }, IsChecked = check };
-            item.Click += (_, _) => click(); (parent ?? menu).Items.Add(item); return item;
+            item.Click += (_, _) => { click(); desk.Changed(); }; (parent ?? menu).Items.Add(item); return item;
         }
         Item(model, () => { }).IsEnabled = false;
         Item(paused ? "Play" : "Pause", () => paused = !paused);
-        var clips = new MenuItem { Header = "Animation" }; menu.Items.Add(clips);
-        foreach (var c in player.Animations.Keys) Item(c, () => { clip = c; time = 0; paused = false; }, clip == c, clips);
+        if (player.Animations.Count > 1)
+        {
+            var clips = new MenuItem { Header = "Animation" }; menu.Items.Add(clips);
+            foreach (var c in player.Animations.Keys) Item(c, () => { clip = c; time = 0; paused = false; }, clip == c, clips);
+        }
         var sizes = new MenuItem { Header = "Size" }; var speeds = new MenuItem { Header = "Speed" }; menu.Items.Add(sizes); menu.Items.Add(speeds);
         foreach (double value in new[] { .25, .5, .75, 1, 1.25, 1.5, 2, 3 })
         {

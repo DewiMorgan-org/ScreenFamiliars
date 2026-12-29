@@ -155,11 +155,12 @@ sealed class Bundle
             return page;
         }
         bool binary = name.EndsWith(".skel", StringComparison.OrdinalIgnoreCase);
-        if (!binary)
+        // JSON exports also use weighted deform, path and transform constraints.
+        // Evaluate them with the same verified runtime as the binary exports.
+        try { return new InstalledPlayer(file, text[name], atlasText, Get, binary); }
+        catch (InvalidDataException) when (!binary)
         {
-            try { return new JsonPlayer(new SpineScene(Encoding.UTF8.GetString(text[name]).TrimStart('\uFEFF'), new SpineAtlas(atlasText, Get))); }
-            catch (InvalidDataException) { /* Try the installed runtime for uncommon features. */ }
+            return new JsonPlayer(new SpineScene(Encoding.UTF8.GetString(text[name]).TrimStart('\uFEFF'), new SpineAtlas(atlasText, Get)));
         }
-        return new InstalledPlayer(file, text[name], atlasText, Get, binary);
     }
 }

@@ -54,7 +54,19 @@ sealed class InstalledPlayer : Player
     readonly dynamic skeleton, blend, direction;
     readonly Dictionary<string, dynamic> clips = [];
     readonly Dictionary<string, Texture> pages = new(StringComparer.OrdinalIgnoreCase);
-    readonly TextureMesh buffer;
+    TextureMesh buffer;
+    double detail = 1;
+    public override int PixelWidth => (int)Math.Ceiling(W * detail);
+    public override int PixelHeight => (int)Math.Ceiling(H * detail);
+    public override void SetDetail(double ratio)
+    {
+        // Keep window size independent of raster size. A few resolution steps
+        // avoid reallocating the mesh buffer at every notch of the wheel.
+        double next = ratio <= 1 ? 1 : ratio <= 1.5 ? 1.5 : 2;
+        if (next == detail) return;
+        detail = next;
+        buffer = new(PixelWidth, PixelHeight);
+    }
     double scale, x, y;
     string framedClip = "";
     readonly Dictionary<string, Rect> frames = [];
@@ -148,7 +160,7 @@ sealed class InstalledPlayer : Player
             if (type == "MeshAttachment") { art.ComputeWorldVertices(slot, vertices); indices = art.Triangles; }
             else art.ComputeWorldVertices(slot, vertices, 0, 2);
             var tint = Color.FromArgb(Shade(slot.A * art.A), Shade(slot.R * art.R), Shade(slot.G * art.G), Shade(slot.B * art.B));
-            Point World(int i) => new(x + vertices[i * 2] * scale, y - vertices[2 * i + 1] * scale);
+            Point World(int i) => new((x + vertices[i * 2] * scale) * detail, (y - vertices[2 * i + 1] * scale) * detail);
             Point UV(int i) => new(uv[2 * i] * tex.Width, uv[i * 2 + 1] * tex.Height);
             for (int j = 0; j < indices.Length; j += 3)
             {
